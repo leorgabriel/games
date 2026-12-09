@@ -1,13 +1,13 @@
 # Truco de Mesa
 
-Mesa de Truco, Texas Holdâ€™em, Blackjack e Cacheta para amigos na mesma rede local. O servidor controla cartas, turnos e resultados; cada cliente recebe somente a prÃ³pria mÃ£o. Interface em portuguÃªs, com cartas desenhadas em CSS e fontes incluÃ­das no build. NÃ£o precisa de internet durante a partida.
+Mesa de Truco, Texas Hold’em, Blackjack e Cacheta, mais um deathmatch em primeira pessoa, para amigos na mesma rede local. O servidor controla cartas, turnos, tiros e resultados; cada cliente recebe somente a própria mão. Interface em português, com cartas desenhadas em CSS e fontes incluídas no build. Não precisa de internet durante a partida.
 
-## Requisitos e inÃ­cio rÃ¡pido
+## Requisitos e início rápido
 
 - Node.js 20.19 ou superior (Node 22 ou 24 recomendado) e npm.
 - Computador e celulares na mesma rede Wi-Fi/LAN, sem isolamento entre dispositivos.
 
-No Windows PowerShell, use `npm.cmd` se `npm` for bloqueado pela polÃ­tica de scripts. No macOS/Linux, use `npm` normalmente.
+No Windows PowerShell, use `npm.cmd` se `npm` for bloqueado pela política de scripts. No macOS/Linux, use `npm` normalmente.
 
 ```bash
 npm install
@@ -19,109 +19,151 @@ O `npm start` compila o cliente e o servidor e abre a porta 3001 em `0.0.0.0`. P
 - PowerShell: `$env:PORT=4000; npm.cmd start`
 - macOS/Linux: `PORT=4000 npm start`
 
-O terminal mostra `Acesse: http://IP:3001` para cada endereÃ§o IPv4 da mÃ¡quina. Abra esse endereÃ§o nos celulares. `localhost` funciona somente no computador que estÃ¡ servindo. Se aparecerem vÃ¡rios IPs, use o da mesma rede dos convidados, normalmente `192.168.x.x` ou `10.x.x.x`.
+O terminal mostra `Acesse: http://IP:3001` para cada endereço IPv4 da máquina. Abra esse endereço nos celulares. `localhost` funciona somente no computador que está servindo. Se aparecerem vários IPs, use o da mesma rede dos convidados, normalmente `192.168.x.x` ou `10.x.x.x`.
 
 Para descobrir o IP manualmente: `ipconfig` no Windows, `ipconfig getifaddr en0` no macOS, ou `hostname -I` no Linux.
 
-## FPS: Etapa 6 (bots, simulaÃ§Ã£o e documentaÃ§Ã£o)
-
-Na tela inicial, informe seu apelido e clique em **Jogar FPS**. Crie uma sala FPS, escolha duraÃ§Ã£o, limite de abates (opcional), capacidade, quantidade de bots e dificuldade (fÃ¡cil, mÃ©dio ou difÃ­cil), compartilhe o cÃ³digo ou entre em uma sala aberta. Os bots sÃ³ ocupam as vagas restantes quando a partida comeÃ§a; um humano pode jogar sozinho com pelo menos um bot. O anfitriÃ£o inicia a arena **PÃ¡tio de Areia** apÃ³s todos confirmarem presenÃ§a. HÃ¡ uma contagem regressiva de cinco segundos. As salas FPS usam a mesma porta do aplicativo e sÃ£o separadas das salas de cartas.
-
-Os participantes jÃ¡ se veem e se movimentam juntos. O servidor calcula o movimento a 60 Hz e envia estados a 20 Hz; o cliente prevÃª o prÃ³prio movimento e suaviza os demais. O FPS requer computador com teclado, mouse e WebGL; no celular aparece uma orientaÃ§Ã£o para abrir no computador.
-
-Clique na cena para capturar o mouse. Use `WASD` para mover, mouse para olhar e atirar, `EspaÃ§o` para pular, `Shift` para andar lentamente, `Ctrl` para agachar, `R` para recarregar, `1` a `5` para trocar de arma, `Tab` para consultar o placar, `Enter` para conversar e `Esc` para pausar/liberar o mouse. No menu de pausa, ajuste sensibilidade, campo de visÃƒÂ£o, volume e indicador de FPS/ping; essas preferÃƒÂªncias ficam salvas neste navegador. A partida termina pelo tempo configurado ou ao alcanÃ§ar o limite de abates; os desempates usam mortes e tiros na cabeÃ§a. A tela final mostra abates, mortes, headshots e precisÃ£o, e o anfitriÃ£o pode iniciar uma revanche. O servidor calcula tiros, colisÃµes com paredes, dano por regiÃ£o, muniÃ§Ã£o, eliminaÃ§Ãµes e respawn com proteÃ§Ã£o temporÃ¡ria. O mapa fica em [games/fps/shared/map.ts](games/fps/shared/map.ts), movimento e colisÃ£o em [games/fps/shared/movement.ts](games/fps/shared/movement.ts), e as armas em [games/fps/shared/weapons.ts](games/fps/shared/weapons.ts). O limite de salas FPS simultÃ¢neas Ã© 12 por padrÃ£o e pode ser definido com `FPS_MAX_ROOMS` no servidor.
-
-Bots utilizam no servidor as mesmas rotinas de movimento, colisÃ£o, muniÃ§Ã£o e tiro dos jogadores. A dificuldade ajusta reaÃ§Ã£o e dispersÃ£o. Execute `npm run simulate:fps` para simular 10 jogadores, incluindo 9 bots, por 180 segundos reais; configure outro tempo com `FPS_SIM_DURATION_SECONDS`. O script informa o tempo mÃ©dio do tick e verifica estados invÃ¡lidos e crescimento de memÃ³ria residente.
-
-Para balancear armas, edite `games/fps/shared/weapons.ts`; para caminhos de navegaÃ§Ã£o e pontos de surgimento, edite `games/fps/shared/map.ts`. Na rede local, prefira cabo ou Wi-Fi de 5 GHz e feche abas pesadas do navegador.
-
 ### Firewall
 
-Se outros dispositivos nÃ£o conectarem, libere entrada TCP na porta escolhida na rede privada:
+Se outros dispositivos não conectarem, libere entrada TCP na porta escolhida na rede privada:
 
-- **Windows:** ConfiguraÃ§Ãµes â†’ SeguranÃ§a do Windows â†’ Firewall e proteÃ§Ã£o de rede â†’ ConfiguraÃ§Ãµes avanÃ§adas â†’ Regras de Entrada â†’ Nova Regra â†’ Porta â†’ TCP 3001 â†’ Permitir conexÃ£o. Marque apenas o perfil Privado. O primeiro uso do Node tambÃ©m pode abrir um pedido de permissÃ£o; permita em redes privadas.
-- **macOS:** Ajustes do Sistema â†’ Rede â†’ Firewall â†’ OpÃ§Ãµes â†’ permita conexÃµes de entrada para o Node.js. Se usar um firewall de terceiros, libere TCP 3001.
+- **Windows:** Configurações → Segurança do Windows → Firewall e proteção de rede → Configurações avançadas → Regras de Entrada → Nova Regra → Porta → TCP 3001 → Permitir conexão. Marque apenas o perfil Privado. O primeiro uso do Node também pode abrir um pedido de permissão; permita em redes privadas.
+- **macOS:** Ajustes do Sistema → Rede → Firewall → Opções → permita conexões de entrada para o Node.js. Se usar um firewall de terceiros, libere TCP 3001.
 - **Linux:** por exemplo `sudo ufw allow 3001/tcp`; para `firewalld`, `sudo firewall-cmd --add-port=3001/tcp --permanent` e `sudo firewall-cmd --reload`.
 
-Se o roteador tiver isolamento de clientes/AP, desative-o para essa rede. NÃ£o Ã© necessÃ¡rio redirecionar porta no roteador para jogar dentro da LAN.
+Se o roteador tiver isolamento de clientes/AP, desative-o para essa rede. Não é necessário redirecionar porta no roteador para jogar dentro da LAN.
+
+## FPS: deathmatch no estilo Counter-Strike 1.6
+
+Na tela inicial, informe seu apelido e clique em **Jogar FPS**. Crie uma sala FPS, escolha duração, limite de abates (opcional), capacidade, quantidade de bots e dificuldade (fácil, médio ou difícil), compartilhe o código ou entre em uma sala aberta. Os bots só ocupam as vagas restantes quando a partida começa; um humano pode jogar sozinho com pelo menos um bot. O anfitrião inicia a arena **Duna** após todos confirmarem presença. Há uma contagem regressiva de cinco segundos. As salas FPS usam a mesma porta do aplicativo e são separadas das salas de cartas.
+
+O servidor calcula o movimento a 60 Hz e envia estados a 20 Hz; o cliente prevê o próprio movimento e suaviza os demais. O FPS requer computador com teclado, mouse e WebGL; no celular aparece uma orientação para abrir no computador.
+
+### Controles
+
+Clique na cena para capturar o mouse. `WASD` move, o mouse olha e atira, `Espaço` pula, `Shift` anda em silêncio, `Ctrl` agacha, `R` recarrega, `1` a `3` troca entre primária, secundária e faca, `Tab` mostra o placar, `Enter` abre a conversa e `Esc` pausa e libera o mouse. O botão direito ergue a luneta da AWP (dois níveis de zoom) e, com a faca na mão, aplica o golpe forte. Morto, as teclas `1` a `7` escolhem o equipamento da próxima vida.
+
+No menu de pausa dá para ajustar sensibilidade, campo de visão, volume, indicador de FPS/ping e a mira (cor, tamanho, espessura, abertura, ponto central e se ela abre conforme a imprecisão). As preferências ficam salvas neste navegador.
+
+### Movimento
+
+A física reproduz o modelo do GoldSrc, convertida de unidades Half-Life: atrito com piso de velocidade, aceleração separada para solo e ar, e salto de 45 unidades. Disso saem naturalmente o **counter-strafe** (apertar a direção oposta freia quase instantaneamente), o **air-strafe** (girar o mouse no ar junto com a lateral ganha velocidade acima do máximo de solo) e o **bunny hop** (pular ao tocar o chão evita o atrito). Há também subida de degrau de até 18 unidades, que é o que torna as escadas do mapa caminháveis sem pular. Todas as constantes estão em `FPS_PHYSICS`, em [games/fps/shared/movement.ts](games/fps/shared/movement.ts), com o valor original do CS anotado ao lado.
+
+### Tiro
+
+Cada arma tem um **padrão de recuo fixo e memorizável** em [games/fps/shared/recoil.ts](games/fps/shared/recoil.ts): o do AK-47 sobe e depois puxa para os lados, e aprender essa curva é o que permite controlar o spray. A mira sobe no instante do clique, prevista no cliente pela mesma tabela que o servidor usa, então não há espera pela rede. A precisão piora andando, piora muito no ar e melhora agachado e parado, e degrada a cada tiro da rajada — a regra do CS de parar para atirar vale aqui. A mira dinâmica mostra o cone real da arma.
+
+As hitboxes são sete caixas (cabeça, peito, abdômen, dois braços e duas pernas) que **giram com o corpo** e encolhem ao agachar, com os multiplicadores do 1.6: cabeça 4x, abdômen 1,25x, peito 1x e pernas 0,75x. Todos renascem com 100 de kevlar e capacete, e o `armorRatio` de cada arma decide o que atravessa o colete. Daí sai o comportamento clássico: a AK mata de um tiro na cabeça mesmo com capacete, a M4A1 e a MP5 não, e a AWP mata de um tiro no tronco. A faca ignora o colete, e a execução pelas costas é fatal.
+
+### Arsenal e equipamento
+
+Primárias AK-47, M4A1, AWP e MP5; secundárias Desert Eagle, Glock-18 e USP; faca sempre no slot 3. A escolha é feita na tela de renascimento (ou no lobby e no menu de pausa) e vale a partir da próxima vida, sem dinheiro. Para rebalancear, edite [games/fps/shared/weapons.ts](games/fps/shared/weapons.ts); para mudar os padrões de spray, [games/fps/shared/recoil.ts](games/fps/shared/recoil.ts).
+
+### Áudio
+
+Os sons são sintetizados em camadas na Web Audio API, sem arquivos externos: cada tiro combina estalo, corpo e cauda, e cada arma tem seu timbre. **Os passos são ouvidos pelos outros jogadores**, posicionados no espaço e com volume conforme a velocidade — andar de `Shift` fica silencioso. Dá para jogar de ouvido, como no original.
+
+### Mapa e bots
+
+O mapa **Duna** tem corredor central com passagem estreita, um corredor longo a leste, um túnel coberto a oeste e dois pátios com plataformas acessíveis por escada. Fica em [games/fps/shared/map.ts](games/fps/shared/map.ts), junto dos pontos de surgimento e dos caminhos de navegação dos bots.
+
+Os bots usam no servidor as mesmas rotinas de movimento, colisão, munição e tiro dos jogadores. A dificuldade ajusta tempo de reação, erro de mira, tamanho da rajada, alcance de engajamento e quanto o bot compensa o padrão de recuo; cada nível também tem seu próprio loadout. Eles freiam antes de abrir fogo e avançam em vez de desperdiçar o pente em alvo longe demais. Medida em banco determinístico, a precisão fica em torno de 45% / 93% / 98% a 8 metros e 5% / 31% / 65% a 20 metros, do fácil ao difícil.
+
+Execute `npm run simulate:fps` para simular 10 jogadores, incluindo 9 bots, por 180 segundos reais; configure outro tempo com `FPS_SIM_DURATION_SECONDS` ou `--seconds=N`. O script informa o tempo médio do tick e verifica estados inválidos e crescimento de memória residente. O limite de salas FPS simultâneas é 12 por padrão e pode ser definido com `FPS_MAX_ROOMS`.
+
+A partida termina pelo tempo configurado ou ao alcançar o limite de abates; os desempates usam mortes e tiros na cabeça. A tela final mostra abates, mortes, headshots e precisão, e o anfitrião pode iniciar uma revanche. Na rede local, prefira cabo ou Wi-Fi de 5 GHz e feche abas pesadas do navegador.
 
 ## Como jogar
 
-1. Digite um apelido e crie uma sala. Compartilhe o cÃ³digo de cinco caracteres ou peÃ§a aos amigos que escolham a sala na lista.
-2. O anfitriÃ£o escolhe Paulista/Mineiro, 1x1/2x2/3x3, meta de pontos, relÃ³gio e regras da casa. Todos escolhem assento; o anfitriÃ£o pode preencher lugares vazios com bots e trocar dois assentos. Parceiros ocupam posiÃ§Ãµes alternadas.
-3. Com pelo menos dois participantes, o anfitriÃ£o inicia; assentos livres podem permanecer vazios. No Truco, toque em uma carta para jogÃ¡-la. Na sua vez, vocÃª pode pedir Truco; o time adversÃ¡rio aceita, corre ou aumenta. O primeiro adversÃ¡rio a responder decide pelo time, salvo na opÃ§Ã£o â€œsÃ³ o prÃ³ximo jogadorâ€.
-4. Teclas `1`, `2`, `3` jogam cartas no desktop; `T` pede Truco. HÃ¡ reaÃ§Ãµes rÃ¡pidas, chat, placar, histÃ³rico de rodadas e log de eventos. A opÃ§Ã£o de bloquear chat durante a mÃ£o impede mensagens livres enquanto a jogada estÃ¡ ativa.
-5. Ao fim, o anfitriÃ£o pode iniciar uma revanche. O apelido e o token de reconexÃ£o ficam no `localStorage` deste navegador.
+1. Digite um apelido e crie uma sala. Compartilhe o código de cinco caracteres ou peça aos amigos que escolham a sala na lista.
+2. O anfitrião escolhe Paulista/Mineiro, 1x1/2x2/3x3, meta de pontos, relógio e regras da casa. Todos escolhem assento; o anfitrião pode preencher lugares vazios com bots e trocar dois assentos. Parceiros ocupam posições alternadas.
+3. Com pelo menos dois participantes, o anfitrião inicia; assentos livres podem permanecer vazios. No Truco, toque em uma carta para jogá-la. Na sua vez, você pode pedir Truco; o time adversário aceita, corre ou aumenta. O primeiro adversário a responder decide pelo time, salvo na opção “só o próximo jogador”.
+4. Teclas `1`, `2`, `3` jogam cartas no desktop; `T` pede Truco. Há reações rápidas, chat, placar, histórico de rodadas e log de eventos. A opção de bloquear chat durante a mão impede mensagens livres enquanto a jogada está ativa.
+5. Ao fim, o anfitrião pode iniciar uma revanche. O apelido e o token de reconexão ficam no `localStorage` deste navegador.
 
-O jogo pausa atÃ© 60 segundos quando alguÃ©m desconecta. Depois, um bot assume o assento temporariamente; o jogador pode voltar usando o mesmo navegador. Se o anfitriÃ£o sair pelo botÃ£o, outro humano assume o controle da sala.
+O jogo pausa até 60 segundos quando alguém desconecta. Depois, um bot assume o assento temporariamente; o jogador pode voltar usando o mesmo navegador. Se o anfitrião sair pelo botão, outro humano assume o controle da sala.
 
 ## Regras implementadas
 
-O baralho tem 40 cartas: `4, 5, 6, 7, Q, J, K, A, 2, 3` de paus, copas, espadas e ouros. Cada jogador recebe trÃªs cartas. O time com duas rodadas vencidas ganha a mÃ£o. Uma rodada empatada favorece a primeira rodada que teve vencedor; se as trÃªs empatarem, ninguÃ©m pontua por padrÃ£o. O lÃ­der da prÃ³xima rodada Ã© quem jogou a carta vencedora; se houve empate, continua quem liderou a rodada. O jogador que abre a mÃ£o gira a cada mÃ£o.
+O baralho tem 40 cartas: `4, 5, 6, 7, Q, J, K, A, 2, 3` de paus, copas, espadas e ouros. Cada jogador recebe três cartas. O time com duas rodadas vencidas ganha a mão. Uma rodada empatada favorece a primeira rodada que teve vencedor; se as três empatarem, ninguém pontua por padrão. O líder da próxima rodada é quem jogou a carta vencedora; se houve empate, continua quem liderou a rodada. O jogador que abre a mão gira a cada mão.
 
 ### Paulista
 
-- Uma carta aberta, a **vira**, determina o valor das manilhas: o prÃ³ximo valor na sequÃªncia `4 â†’ 5 â†’ 6 â†’ 7 â†’ Q â†’ J â†’ K â†’ A â†’ 2 â†’ 3 â†’ 4`. Entre manilhas: paus > copas > espadas > ouros.
+- Uma carta aberta, a **vira**, determina o valor das manilhas: o próximo valor na sequência `4 → 5 → 6 → 7 → Q → J → K → A → 2 → 3 → 4`. Entre manilhas: paus > copas > espadas > ouros.
 - Demais cartas: `3 > 2 > A > K > J > Q > 7 > 6 > 5 > 4` (exceto o valor que virou manilha).
-- Escada: `1 â†’ 3 (Truco) â†’ 6 (Seis) â†’ 9 (Nove) â†’ 12 (Doze)`. Correr entrega ao adversÃ¡rio o valor anterior ao pedido recusado.
-- Aos 11 pontos, um time decide se joga a mÃ£o valendo 3 ou corre e entrega 1 ponto. NÃ£o hÃ¡ Truco nessa mÃ£o. Por padrÃ£o, o time vÃª as cartas dos parceiros. Em 11 a 11, se a regra de mÃ£o de ferro estiver ligada, todas as cartas sÃ£o jogadas Ã s cegas, sem Truco, valendo a partida.
+- Escada: `1 → 3 (Truco) → 6 (Seis) → 9 (Nove) → 12 (Doze)`. Correr entrega ao adversário o valor anterior ao pedido recusado.
+- Aos 11 pontos, um time decide se joga a mão valendo 3 ou corre e entrega 1 ponto. Não há Truco nessa mão. Por padrão, o time vê as cartas dos parceiros. Em 11 a 11, se a regra de mão de ferro estiver ligada, todas as cartas são jogadas às cegas, sem Truco, valendo a partida.
 
 ### Mineiro
 
-- Manilhas fixas, sem vira: `4â™£ > 7â™¥ > Aâ™  > 7â™¦`. Depois: `3 > 2 > A (copas/ouros) > K > J > Q > 7 (espadas/paus) > 6 > 5 > 4` restante. Cartas do mesmo nÃ­vel empatam.
-- Escada regional padrÃ£o: `2 â†’ 4 (Truco) â†’ 10 (Seis) â†’ 12 (Doze)`. Edite `MINEIRO_STAKES` em [games/truco/engine/rules.mineiro.ts](games/truco/engine/rules.mineiro.ts) para outra variaÃ§Ã£o regional; mantenha os valores em ordem crescente. Depois rode `npm start` novamente.
-- A **mÃ£o de dez** acontece quando um time chega a 10 pontos por padrÃ£o. O time decide jogar valendo 4 ou correr, cedendo 2. O ponto que ativa a decisÃ£o pode ser alterado ao criar a sala (`maoEspecialNoPontoN`). Se ambos estiverem exatamente no ponto especial e mÃ£o de ferro estiver ligada, jogam Ã s cegas valendo a partida. Esta Ã© uma escolha de regra da casa, pois tradiÃ§Ãµes mineiras variam.
+- Manilhas fixas, sem vira: `4♣ > 7♥ > A♠ > 7♦`. Depois: `3 > 2 > A (copas/ouros) > K > J > Q > 7 (espadas/paus) > 6 > 5 > 4` restante. Cartas do mesmo nível empatam.
+- Escada regional padrão: `2 → 4 (Truco) → 10 (Seis) → 12 (Doze)`. Edite `MINEIRO_STAKES` em [games/truco/engine/rules.mineiro.ts](games/truco/engine/rules.mineiro.ts) para outra variação regional; mantenha os valores em ordem crescente. Depois rode `npm start` novamente.
+- A **mão de dez** acontece quando um time chega a 10 pontos por padrão. O time decide jogar valendo 4 ou correr, cedendo 2. O ponto que ativa a decisão pode ser alterado ao criar a sala (`maoEspecialNoPontoN`). Se ambos estiverem exatamente no ponto especial e mão de ferro estiver ligada, jogam às cegas valendo a partida. Esta é uma escolha de regra da casa, pois tradições mineiras variam.
 
 ### Regras da casa
 
-- Carta encoberta nas rodadas 2 e 3; mÃ£o de ferro ligada/desligada.
-- TrÃªs empates: ninguÃ©m pontua ou pontua quem foi mÃ£o.
-- Resposta ao Truco: qualquer adversÃ¡rio ou somente o prÃ³ximo jogador na ordem.
-- Bloqueio do chat durante a mÃ£o; visualizaÃ§Ã£o das cartas dos parceiros na mÃ£o especial.
-- Treino com bots: o placar nÃ£o muda; as mÃ£os continuam indefinidamente.
+- Carta encoberta nas rodadas 2 e 3; mão de ferro ligada/desligada.
+- Três empates: ninguém pontua ou pontua quem foi mão.
+- Resposta ao Truco: qualquer adversário ou somente o próximo jogador na ordem.
+- Bloqueio do chat durante a mão; visualização das cartas dos parceiros na mão especial.
+- Treino com bots: o placar não muda; as mãos continuam indefinidamente.
 
-## Torneio de Texas Holdâ€™em
+## Torneio de Texas Hold’em
 
-Ao criar uma sala, escolha Poker e configure lugares (2 a 9), pilha inicial, small blind, big blind e duraÃ§Ã£o dos nÃ­veis. O torneio Ã© gratuito, comeÃ§a com pilhas iguais, nÃ£o permite recompras e termina quando resta um jogador com fichas.
+Ao criar uma sala, escolha Poker e configure lugares (2 a 9), pilha inicial, small blind, big blind e duração dos níveis. O torneio é gratuito, começa com pilhas iguais, não permite recompras e termina quando resta um jogador com fichas.
 
-Cada mÃ£o distribui duas cartas privadas por jogador. As apostas acontecem no prÃ©-flop, flop (trÃªs cartas comunitÃ¡rias), turn e river. Ã‰ possÃ­vel desistir, passar, pagar, aumentar ou ir all-in. O pote Ã© dividido entre mÃ£os empatadas e potes secundÃ¡rios; cartas privadas sÃ³ sÃ£o reveladas no showdown para quem ainda disputa o pote.
+Cada mão distribui duas cartas privadas por jogador. As apostas acontecem no pré-flop, flop (três cartas comunitárias), turn e river. É possível desistir, passar, pagar, aumentar ou ir all-in. O pote é dividido entre mãos empatadas e potes secundários; cartas privadas só são reveladas no showdown para quem ainda disputa o pote.
 
-O botÃ£o e os blinds avanÃ§am a cada mÃ£o. A progressÃ£o inicial padrÃ£o Ã© 50/100 â†’ 75/150 â†’ 100/200 â†’ 150/300 â†’ 200/400, escalada proporcionalmente quando os blinds iniciais sÃ£o personalizados.
+O botão e os blinds avançam a cada mão. A progressão inicial padrão é 50/100 → 75/150 → 100/200 → 150/300 → 200/400, escalada proporcionalmente quando os blinds iniciais são personalizados.
+
+## Blackjack
+
+Ao criar a sala, escolha Blackjack e de 1 a 7 lugares, a pilha inicial, a aposta mínima e a aposta máxima. A mínima não pode passar da máxima, e a máxima não pode passar da pilha inicial. A mesa usa seis baralhos embaralhados juntos; o sapato é refeito quando sobram menos de 78 cartas no início de uma rodada.
+
+Cada rodada começa pelas apostas: escolha o valor dentro dos limites ou toque em **Não jogar** para ficar de fora. Quem termina com menos fichas que a aposta mínima pode **Recarregar** e voltar com a pilha inicial. Quando todos respondem, cada participante recebe duas cartas e o dealer recebe duas, sendo a segunda escondida até o fim da rodada.
+
+Ás vale 1 ou 11, o que for melhor para a mão; figuras valem 10. Vinte e um com as duas primeiras cartas é blackjack natural e paga 3:2. Na sua vez você pode **Pedir carta**, **Parar**, **Dobrar** (só com duas cartas, dobrando a aposta e recebendo uma única carta), **Dividir** (duas cartas de mesmo valor, até quatro mãos na mesma rodada) ou **Render-se** (devolve metade da aposta e encerra a mão). Mãos divididas não podem se render, e um par de ases dividido recebe uma carta em cada mão e para automaticamente, sem nova divisão.
+
+Quando a primeira carta do dealer é um ás, todos recebem a oferta de **seguro**, que custa metade da aposta e paga 2:1 se o dealer tiver blackjack. Depois que todos jogam, o dealer compra até alcançar 17 ou mais e para em 17, inclusive no 17 com ás (soft 17). Empate devolve a aposta.
+
+Cada decisão tem 60 segundos. Esgotado o tempo, quem não apostou fica de fora da rodada, quem não respondeu ao seguro o recusa e quem está jogando para automaticamente. Lugares com bot jogam por estratégia básica. Uma nova rodada começa cerca de três segundos e meio depois do acerto das apostas.
 
 ## Cacheta
 
-Ao criar a sala, escolha Cacheta e de 2 a 5 lugares. A partida pode comeÃ§ar com pelo menos dois participantes, incluindo bots, sem preencher todos os lugares. Cada participante recebe nove cartas de dois baralhos de 52 cartas; os Jokers impressos nÃ£o sÃ£o usados.
+Ao criar a sala, escolha Cacheta e de 2 a 5 lugares. A partida pode começar com pelo menos dois participantes, incluindo bots, sem preencher todos os lugares. Cada participante recebe nove cartas de dois baralhos de 52 cartas; os Jokers impressos não são usados.
 
-Na sua vez, compre do monte ou do topo do descarte. Selecione uma carta e descarte-a para passar a vez. Se as outras nove cartas formarem trincas de mesmo valor e naipes diferentes e/ou sequÃªncias do mesmo naipe, selecione a carta que sobra e toque em **Bater**. O servidor valida a combinaÃ§Ã£o e revela os jogos do vencedor.
+Na sua vez, compre do monte ou do topo do descarte. Selecione uma carta e descarte-a para passar a vez. Se as outras nove cartas formarem trincas de mesmo valor e naipes diferentes e/ou sequências do mesmo naipe, selecione a carta que sobra e toque em **Bater**. O servidor valida a combinação e revela os jogos do vencedor.
 
-A **vira** determina o curinga: o valor seguinte, nos dois naipes da mesma cor. VÃ¡rios curingas podem entrar na mesma combinaÃ§Ã£o, desde que haja pelo menos uma carta natural. O Ã¡s pode iniciar `A-2-3` ou terminar `Q-K-A`; `K-A-2` nÃ£o vale. NÃ£o hÃ¡ vidas, apostas nem compra fora da vez. Quem bate vence a partida; o anfitriÃ£o pode iniciar outra na mesma sala. Quando o monte acaba, o descarte Ã© reembaralhado, preservando a carta do topo.
+A **vira** determina o curinga: o valor seguinte, nos dois naipes da mesma cor. Vários curingas podem entrar na mesma combinação, desde que haja pelo menos uma carta natural. O ás pode iniciar `A-2-3` ou terminar `Q-K-A`; `K-A-2` não vale. Não há vidas, apostas nem compra fora da vez. Quem bate vence a partida; o anfitrião pode iniciar outra na mesma sala. Quando o monte acaba, o descarte é reembaralhado, preservando a carta do topo.
 
-## Desenvolvimento e verificaÃ§Ã£o
+## Desenvolvimento e verificação
 
 ```bash
 npm run dev       # Vite na porta 5173, API/Socket.IO na 3001
 npm test          # testes do motor
 npm run build     # TypeScript e build do cliente
 npm run simulate  # 10 partidas completas com bots por variante e formato
-npm run smoke     # apÃ³s o build: servidor real, dois sockets, privacidade e validaÃ§Ã£o
+npm run smoke     # após o build: servidor real, dois sockets, privacidade e validação
 npm run smoke:blackjack # smoke da mesa de Blackjack
-npm run smoke:cacheta # apÃ³s o build: sala e turnos reais da Cacheta
-npm run smoke:fps # apÃ³s o build: salas FPS e isolamento das cartas
-npm run smoke:fps:network # apÃ³s o build: dois jogadores, reconexÃ£o e dez clientes simulados
+npm run smoke:cacheta # após o build: sala e turnos reais da Cacheta
+npm run smoke:fps # após o build: salas FPS e isolamento das cartas
+npm run smoke:fps:network # após o build: dois jogadores, reconexão e dez clientes simulados
 npm run simulate:fps # sala real com 10 jogadores/9 bots por 180 s
 npm run simulate:fps -- --seconds=12 # smoke de 12 s
-node scripts/games/fps/fps-browser-check.mjs --with-guest # apÃ³s o build: interface FPS, avatar remoto e Pointer Lock no Chrome local
+npm run check:poker:layout # após o build: layout da mesa de pôquer no Chrome local
+node scripts/games/fps/fps-browser-check.mjs --with-guest # após o build: interface FPS, avatar remoto e Pointer Lock no Chrome local
 ```
 
 ### Estrutura do projeto
 
 - `games/truco/`, `games/poker/`, `games/blackjack/`, `games/cacheta/`: regras e bots organizados por modalidade.
-- `games/fps/`: cliente, servidor e módulos compartilhados do FPS.
+- `games/fps/`: servidor e módulos compartilhados do FPS. Em `shared/`: `movement.ts` (física GoldSrc), `recoil.ts` (padrões de spray e cone de imprecisão), `hitboxes.ts` (caixas por região), `weapons.ts` (arsenal e armadura) e `map.ts` (mapa, surgimentos e navegação).
 - `client/src/games/`: componentes e estilos da interface, separados por jogo.
 - `client/src/App.tsx`: integração das telas e navegação; `client/src/main.tsx`: inicialização do React.
 - `server/`: salas, Socket.IO e estado autoritativo compartilhado.
 - `shared/`: protocolo, tipo comum de jogador e utilitários usados entre cliente e servidor.
 - `scripts/games/`: simulações e smoke checks organizados por modalidade.
+- `client/src/games/fps/`: cena 3D, HUD, modelos das armas (`weaponModels.ts`) e áudio sintetizado (`FpsAudio.ts`).
 - `docs/`: briefings e capturas de referência.
 
 O estado das salas é mantido em memória. Reiniciar o servidor encerra as partidas abertas.

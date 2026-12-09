@@ -1,17 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { initialBody, stepBody } from "./movement";
-import { patioMap } from "./map";
+import { ACTIVE_MAP } from "./map";
 import { interpolatePlayer, reconcileBody } from "./sync";
 import type { FpsInputPacket, FpsSnapshotPlayer } from "./types";
+import { snapshotPlayer } from "./testFixtures";
 
 const packet = (seq: number): FpsInputPacket => ({ seq, input: { forward: 1, right: 0, yaw: 0, jump: false, crouch: false, walk: false }, pitch: 0 });
-const player = (yaw: number): FpsSnapshotPlayer => ({ id: "p", name: "Teste", color: "#fff", connected: true, x: 0, y: 0, z: 0, yaw, pitch: 0, crouched: false,health:100,alive:true,protectedUntil:0,weapon:"rifle",kills:0,deaths:0,headshots:0,shots:0,hits:0 });
+const player = (yaw: number): FpsSnapshotPlayer => snapshotPlayer({ yaw });
 
 describe("sincronização FPS", () => {
   it("reaplica só entradas posteriores à confirmação do servidor", () => {
-    const spawn = patioMap.spawns[0];
-    const afterOne = stepBody(initialBody(spawn.x, spawn.z), packet(1).input, patioMap);
-    const expected = stepBody(stepBody(afterOne, packet(2).input, patioMap), packet(3).input, patioMap);
+    const spawn = ACTIVE_MAP.spawns[0];
+    const afterOne = stepBody(initialBody(spawn.x, spawn.z), packet(1).input, ACTIVE_MAP);
+    const expected = stepBody(stepBody(afterOne, packet(2).input, ACTIVE_MAP), packet(3).input, ACTIVE_MAP);
     const result = reconcileBody(afterOne, 1, [packet(1), packet(2), packet(3)]);
     expect(result.pending.map((item) => item.seq)).toEqual([2, 3]);
     expect(result.body).toEqual(expected);

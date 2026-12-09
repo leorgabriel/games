@@ -10,6 +10,7 @@ import { defaultRules } from "../../games/truco/engine/game";
 import type { ClientAction, RoomSummary, View } from "../../shared/protocol";
 import type { PokerAction } from "../../shared/protocol";
 import { makeToken } from "../../shared/token";
+import { ALLOWED_REACTIONS } from "../../shared/reactions";
 import "./style.css";
 import { PokerTable } from "./games/poker/PokerTable";
 import { BlackjackTable } from "./games/blackjack/BlackjackTable";
@@ -1009,14 +1010,7 @@ function App() {
                     ))}
                   </div>
                   <div className="reactions">
-                    {[
-                      "👏",
-                      "🔥",
-                      "😎",
-                      "Truco!",
-                      "Vamos que vamos!",
-                      "Corre!",
-                    ].map((r) => (
+                    {ALLOWED_REACTIONS.map((r) => (
                       <button key={r} onClick={() => emit("react", r)}>
                         {r}
                       </button>

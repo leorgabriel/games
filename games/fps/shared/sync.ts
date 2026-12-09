@@ -1,11 +1,11 @@
-import { patioMap } from "./map.js";
+import { ACTIVE_MAP } from "./map.js";
 import { stepBody, type FpsBody } from "./movement.js";
 import type { FpsInputPacket, FpsSnapshotPlayer } from "./types.js";
 
 export function reconcileBody(authoritative: FpsBody, lastSeq: number, pending: FpsInputPacket[]): { body: FpsBody; pending: FpsInputPacket[] } {
   const remaining = pending.filter((packet) => packet.seq > lastSeq);
   let body = { ...authoritative };
-  for (const packet of remaining) body = stepBody(body, packet.input, patioMap);
+  for (const packet of remaining) body = stepBody(body, packet.input, ACTIVE_MAP);
   return { body, pending: remaining };
 }
 

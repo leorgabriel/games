@@ -24,7 +24,7 @@ try {
   const cardRooms = next<unknown[]>(cards, "rooms", (value) => Array.isArray(value), "salas de cartas");
   await Promise.all(sockets.map((socket) => new Promise<void>((resolve) => socket.connected ? resolve() : socket.once("connect", resolve))));
   const created = next<FpsRoomView>(host, "state", (value) => value.phase === "lobby", "criar FPS");
-  host.emit("create", { name: "Ana", config: { maxPlayers: 4, durationMinutes: 5, mapId: "patio" } });
+  host.emit("create", { name: "Ana", config: { maxPlayers: 4, durationMinutes: 5, mapId: "duna" } });
   const room = await created;
   if (!room.host || room.players.length !== 1) throw new Error("Lobby do anfitrião inválido");
   const listed = next<FpsRoomSummary[]>(guest, "rooms", (value) => value.some((item) => item.code === room.code), "listar FPS");
@@ -40,7 +40,7 @@ try {
   host.emit("returnLobby"); await back;
   const hostLeft = new Promise<void>((resolve) => host.once("left", resolve)); host.emit("leave"); await hostLeft;
   const botRoomCreated = next<FpsRoomView>(host, "state", (value) => value.phase === "lobby" && value.config.botCount === 1, "criar sala com bot");
-  host.emit("create", { name: "Ana", config: { maxPlayers: 2, durationMinutes: 3, botCount: 1, botDifficulty: "medio", mapId: "patio" } });
+  host.emit("create", { name: "Ana", config: { maxPlayers: 2, durationMinutes: 3, botCount: 1, botDifficulty: "medio", mapId: "duna" } });
   await botRoomCreated;
   const botStart = next<FpsRoomView>(host, "state", (value) => value.phase === "countdown" && value.players.length === 2 && value.players.some((player) => player.isBot), "iniciar com bot");
   host.emit("start"); await botStart;

@@ -1,5 +1,5 @@
 import type { Socket } from "socket.io-client";
-import { patioMap } from "../../../../games/fps/shared/map";
+import { ACTIVE_MAP } from "../../../../games/fps/shared/map";
 import { initialBody, stepBody, type FpsBody, type FpsInput } from "../../../../games/fps/shared/movement";
 import { interpolatePlayer, reconcileBody } from "../../../../games/fps/shared/sync";
 import type { FpsInputPacket, FpsSnapshot, FpsSnapshotPlayer } from "../../../../games/fps/shared/types";
@@ -18,7 +18,7 @@ export class FpsSync {
   private remotes = new Map<string, Sample[]>();
 
   constructor(readonly myId: string, spawnIndex: number) {
-    const spawn = patioMap.spawns[spawnIndex % patioMap.spawns.length];
+    const spawn = ACTIVE_MAP.spawns[spawnIndex % ACTIVE_MAP.spawns.length];
     this.body = initialBody(spawn.x, spawn.z);
   }
 
@@ -37,7 +37,7 @@ export class FpsSync {
     this.pending.push(packet);
     // 60 entradas representam no máximo um segundo de previsão durante um pico de rede.
     if (this.pending.length > 60) this.pending.shift();
-    this.body = stepBody(this.body, input, patioMap);
+    this.body = stepBody(this.body, input, ACTIVE_MAP);
     socket.emit("input", packet);
   }
 

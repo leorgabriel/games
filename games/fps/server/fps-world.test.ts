@@ -44,7 +44,8 @@ describe("mundo FPS autoritativo", () => {
     expect(snapshot.players).toHaveLength(10);
     for (const actor of world.actors.values()) {
       expect(Number.isFinite(actor.body.x) && Number.isFinite(actor.body.y) && Number.isFinite(actor.body.z)).toBe(true);
-      expect(Math.hypot(actor.body.vx, actor.body.vz)).toBeLessThanOrEqual(FPS_PHYSICS.runSpeed + 1e-6);
+      // Com air-strafe a velocidade pode passar do máximo de solo; o teto aqui só pega descontrole.
+      expect(Math.hypot(actor.body.vx, actor.body.vz)).toBeLessThanOrEqual(FPS_PHYSICS.maxSpeed * 3);
       expect(actor.lastSeq).toBe(60);
     }
   });

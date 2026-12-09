@@ -2,6 +2,10 @@ import { spawn, execFileSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { io, type Socket } from "socket.io-client";
 import type { FpsRoomView, FpsSnapshot } from "../../../games/fps/shared/types.js";
+import { ACTIVE_MAP } from "../../../games/fps/shared/map.js";
+
+// Limite derivado do mapa, para o script nao precisar ser editado quando a arena mudar.
+const bound = ACTIVE_MAP.halfSize + 2;
 
 const port=39000+Math.floor(Math.random()*1000);const origin=`http://127.0.0.1:${port}`;
 const requestedSeconds=Number(process.env.FPS_SIM_DURATION_SECONDS??process.argv.find((argument)=>argument.startsWith("--seconds="))?.split("=")[1]);
@@ -17,7 +21,7 @@ try{
   await new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error("Não conectou ao servidor FPS")),5000);socket!.once("connect",()=>{clearTimeout(timer);resolve();});});
   const state=(predicate:(view:FpsRoomView)=>boolean,label:string)=>new Promise<FpsRoomView>((resolve,reject)=>{const timer=setTimeout(()=>{socket!.off("state",handler);reject(new Error(`Tempo esgotado: ${label}`));},12_000);const handler=(view:FpsRoomView)=>{if(predicate(view)){clearTimeout(timer);socket!.off("state",handler);resolve(view);}};socket!.on("state",handler);});
   const created=state((view)=>view.phase==="lobby","criação da sala");
-  socket.emit("create",{name:"Carga FPS",config:{maxPlayers:10,durationMinutes:3,killLimit:0,botCount:9,botDifficulty:"medio",mapId:"patio"}});
+  socket.emit("create",{name:"Carga FPS",config:{maxPlayers:10,durationMinutes:3,killLimit:0,botCount:9,botDifficulty:"medio",mapId: "duna"}});
   const lobby=await created;if(lobby.players.length!==1||lobby.config.botCount!==9)throw new Error("Configuração da sala de carga inválida");
   const started=state((view)=>view.phase==="countdown"&&view.players.length===10&&view.players.filter((player)=>player.isBot).length===9,"bots no início");
   socket.emit("start");const startedView=await started;botIds=new Set(startedView.players.filter((player)=>player.isBot).map((player)=>player.id));
@@ -28,7 +32,7 @@ try{
     if(lastSnapshot)elapsedTicks+=snapshot.tick-lastSnapshot.tick;
     firstSnapshot??=snapshot;lastSnapshot=snapshot;lastReceived=received;
     for(const player of snapshot.players){
-      if(!Number.isFinite(player.x)||!Number.isFinite(player.y)||!Number.isFinite(player.z)||Math.abs(player.x)>34||Math.abs(player.z)>34||player.health<0||player.health>100)throw new Error(`Estado inválido do jogador ${player.name}`);
+      if(!Number.isFinite(player.x)||!Number.isFinite(player.y)||!Number.isFinite(player.z)||Math.abs(player.x)>bound||Math.abs(player.z)>bound||player.health<0||player.health>100)throw new Error(`Estado inválido do jogador ${player.name}`);
     }
   });
   const initial=await waitFor(()=>lastSnapshot??false,"primeiro snapshot",5000);

@@ -1,9 +1,14 @@
-import { patioMap } from "../shared/map.js";
-import { initialBody, stepBody, type FpsBody } from "../shared/movement.js";
-import type { FpsCombatEvent, FpsCombatAction, FpsInputPacket, FpsPlayer, FpsSnapshot } from "../shared/types.js";
-import { FPS_WEAPONS, type FpsWeaponId } from "../shared/weapons.js";
+import { ACTIVE_MAP } from "../shared/map.js";
+import { eyeHeight, raycastPlayer, slabDistance, HIT_MULTIPLIERS, type FpsHitRegion } from "../shared/hitboxes.js";
+import { horizontalSpeed, initialBody, stepBody, type FpsBody } from "../shared/movement.js";
+import { inaccuracy, nextShotIndex, recoilAt, spreadOffset } from "../shared/recoil.js";
+import type { FpsAmmoState, FpsCombatEvent, FpsCombatAction, FpsInputPacket, FpsPlayer, FpsSnapshot } from "../shared/types.js";
+import { applyArmor, FPS_ARMOR, FPS_DEFAULT_LOADOUT, FPS_WEAPONS, loadoutWeapons, normalizeLoadout, type FpsLoadout, type FpsWeaponId } from "../shared/weapons.js";
+
+export type FpsHistorySample = { at: number; x: number; y: number; z: number; yaw: number; crouched: boolean };
 
 export type FpsActor = {
+  id: string;
   body: FpsBody;
   yaw: number;
   pitch: number;
@@ -12,26 +17,45 @@ export type FpsActor = {
   queue: FpsInputPacket[];
   rateWindowAt: number;
   rateCount: number;
-  health: number; alive: boolean; deaths: number; kills: number; headshots: number; shots: number; hits: number; protectedUntil: number;
-  weapon: FpsWeaponId; ammo: Record<FpsWeaponId, { magazine: number; reserve: number }>;
-  lastShotAt: number; reloadUntil: number; history: { at: number; x: number; y: number; z: number; crouched: boolean }[];
+  walking: boolean;
+  health: number; armor: number; helmet: boolean;
+  alive: boolean; deaths: number; kills: number; headshots: number; shots: number; hits: number; protectedUntil: number;
+  weapon: FpsWeaponId; ammo: FpsAmmoState; loadout: FpsLoadout;
+  /** Estado do padrão de recuo: índice do tiro no spray e quando foi o último. */
+  shotIndex: number; lastShotAt: number;
+  scopeLevel: number;
+  reloadUntil: number;
+  history: FpsHistorySample[];
   event?: FpsCombatEvent; eventId: number; lastCombatSeq: number;
 };
 export type FpsWorld = { tick: number; actors: Map<string, FpsActor> };
 
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+
+/** Munição cheia só das armas que o jogador carrega; o resto fica zerado. */
+function freshAmmo(loadout: FpsLoadout): FpsAmmoState {
+  const carried = new Set(loadoutWeapons(loadout));
+  const entries = Object.values(FPS_WEAPONS).map((weapon) => [weapon.id,
+    carried.has(weapon.id) ? { magazine: weapon.magazine, reserve: weapon.reserve } : { magazine: 0, reserve: 0 }] as const);
+  return Object.fromEntries(entries) as FpsAmmoState;
+}
+
 export function chooseFpsSpawn(world: FpsWorld, actor: FpsActor): { x: number; z: number; yaw: number } {
   const opponents = [...world.actors.values()].filter((other) => other !== actor && other.alive);
-  return patioMap.spawns.map((spawn) => ({ spawn, nearest: opponents.length ? Math.min(...opponents.map((other) => Math.hypot(spawn.x - other.body.x, spawn.z - other.body.z))) : Infinity }))
-    .sort((a,b) => b.nearest - a.nearest)[0].spawn;
+  return ACTIVE_MAP.spawns.map((spawn) => ({ spawn, nearest: opponents.length ? Math.min(...opponents.map((other) => Math.hypot(spawn.x - other.body.x, spawn.z - other.body.z))) : Infinity }))
+    .sort((a, b) => b.nearest - a.nearest)[0].spawn;
 }
 
 export function createFpsWorld(players: FpsPlayer[]): FpsWorld {
   return { tick: 0, actors: new Map(players.map((player, index) => {
-    const spawn = patioMap.spawns[index % patioMap.spawns.length];
-    const ammo = Object.fromEntries(Object.values(FPS_WEAPONS).map((weapon) => [weapon.id, { magazine: weapon.magazine, reserve: weapon.reserve }])) as FpsActor["ammo"];
-    return [player.id, { body: initialBody(spawn.x, spawn.z), yaw: spawn.yaw, pitch: 0, lastSeq: 0, lastReceivedSeq: 0,
-      queue: [], rateWindowAt: 0, rateCount: 0, health: 100, alive: true, deaths: 0, kills: 0, headshots: 0, shots: 0, hits: 0, protectedUntil: 0,
-      weapon: "rifle", ammo, lastShotAt: 0, reloadUntil: 0, history: [], eventId: 0, lastCombatSeq: 0 } satisfies FpsActor];
+    const spawn = ACTIVE_MAP.spawns[index % ACTIVE_MAP.spawns.length];
+    const loadout = { ...FPS_DEFAULT_LOADOUT };
+    return [player.id, { id: player.id, body: initialBody(spawn.x, spawn.z), yaw: spawn.yaw, pitch: 0, lastSeq: 0, lastReceivedSeq: 0,
+      queue: [], rateWindowAt: 0, rateCount: 0, walking: false,
+      health: 100, armor: FPS_ARMOR.full, helmet: FPS_ARMOR.helmet,
+      alive: true, deaths: 0, kills: 0, headshots: 0, shots: 0, hits: 0, protectedUntil: 0,
+      weapon: loadout.primary, ammo: freshAmmo(loadout), loadout,
+      shotIndex: 0, lastShotAt: 0, scopeLevel: 0, reloadUntil: 0, history: [], eventId: 0, lastCombatSeq: 0 } satisfies FpsActor];
   })) };
 }
 
@@ -67,16 +91,16 @@ export function advanceFpsWorld(world: FpsWorld, players: FpsPlayer[]): void {
     if (actor && !actor.alive) { actor.queue.length = 0; continue; }
     const packet = actor?.queue.shift();
     if (!actor || !packet) continue;
-    if (!actor.alive) continue;
-    actor.body = stepBody(actor.body, packet.input, patioMap);
+    actor.body = stepBody(actor.body, packet.input, ACTIVE_MAP);
     if (actor.protectedUntil && (Math.abs(packet.input.forward) + Math.abs(packet.input.right) > 0)) actor.protectedUntil = 0;
     actor.yaw = packet.input.yaw;
     actor.pitch = packet.pitch;
+    actor.walking = packet.input.walk;
     actor.lastSeq = packet.seq;
   }
   const now = Date.now();
   for (const actor of world.actors.values()) {
-    actor.history.push({ at: now, x: actor.body.x, y: actor.body.y, z: actor.body.z, crouched: actor.body.crouched });
+    actor.history.push({ at: now, x: actor.body.x, y: actor.body.y, z: actor.body.z, yaw: actor.yaw, crouched: actor.body.crouched });
     while (actor.history.length > 16 || (actor.history.length > 2 && now - actor.history[0].at > 250)) actor.history.shift();
     if (actor.reloadUntil && now >= actor.reloadUntil) finishReload(actor);
   }
@@ -88,74 +112,174 @@ function finishReload(actor: FpsActor) {
   ammo.magazine += count; ammo.reserve -= count; actor.reloadUntil = 0;
 }
 
+export function respawnFpsActor(world: FpsWorld, actor: FpsActor, at = Date.now()): void {
+  const spawn = chooseFpsSpawn(world, actor);
+  actor.body = initialBody(spawn.x, spawn.z);
+  actor.yaw = spawn.yaw; actor.pitch = 0;
+  actor.queue.length = 0;
+  actor.health = 100;
+  actor.armor = FPS_ARMOR.full;
+  actor.helmet = FPS_ARMOR.helmet;
+  actor.alive = true;
+  actor.protectedUntil = at + 2000;
+  actor.ammo = freshAmmo(actor.loadout);
+  actor.weapon = actor.loadout.primary;
+  actor.shotIndex = 0; actor.lastShotAt = 0; actor.reloadUntil = 0; actor.scopeLevel = 0;
+  actor.event = { id: ++actor.eventId, type: "respawn", actorId: actor.id, at };
+}
+
+/** A posição do alvo no instante em que o atirador o viu (compensação de latência). */
+function sampleAt(actor: FpsActor, at: number): FpsHistorySample {
+  for (let index = actor.history.length - 1; index >= 0; index--) if (actor.history[index].at <= at) return actor.history[index];
+  return actor.history[0] ?? { at, x: actor.body.x, y: actor.body.y, z: actor.body.z, yaw: actor.yaw, crouched: actor.body.crouched };
+}
+
+/** O atacante está às costas do alvo? Usado pela execução da faca. */
+function isBehind(attacker: { x: number; z: number }, target: FpsHistorySample): boolean {
+  const forwardX = -Math.sin(target.yaw), forwardZ = -Math.cos(target.yaw);
+  const dx = attacker.x - target.x, dz = attacker.z - target.z;
+  const length = Math.hypot(dx, dz) || 1;
+  return (forwardX * dx + forwardZ * dz) / length < -0.3;
+}
+
 export function combatAction(world: FpsWorld, players: FpsPlayer[], actorId: string, action: FpsCombatAction, at = Date.now()): boolean {
   const actor = world.actors.get(actorId);
-  if (!actor || !actor.alive) return false;
-  if (action.type === "weapon") { if (!(action.weapon in FPS_WEAPONS)) return false; actor.weapon = action.weapon; actor.reloadUntil = 0; return true; }
+  if (!actor) return false;
+
+  // O loadout pode ser escolhido morto (tela de renascimento) e passa a valer na próxima vida.
+  if (action.type === "loadout") {
+    actor.loadout = normalizeLoadout(action);
+    if (!actor.alive) return true;
+    actor.ammo = freshAmmo(actor.loadout);
+    actor.weapon = actor.loadout.primary;
+    actor.reloadUntil = 0; actor.scopeLevel = 0; actor.shotIndex = 0; actor.lastShotAt = 0;
+    return true;
+  }
+  if (!actor.alive) return false;
+
+  if (action.type === "weapon") {
+    if (!loadoutWeapons(actor.loadout).includes(action.weapon)) return false;
+    actor.weapon = action.weapon; actor.reloadUntil = 0; actor.scopeLevel = 0;
+    actor.shotIndex = 0; actor.lastShotAt = 0;
+    return true;
+  }
+  if (action.type === "scope") {
+    const zoom = FPS_WEAPONS[actor.weapon].zoom;
+    if (!zoom || !Number.isFinite(action.level)) return false;
+    actor.scopeLevel = clamp(Math.floor(action.level), 0, zoom.length);
+    return true;
+  }
   if (action.type === "reload") {
     const weapon = FPS_WEAPONS[actor.weapon]; const ammo = actor.ammo[actor.weapon];
-    if (actor.reloadUntil || ammo.magazine >= weapon.magazine || ammo.reserve <= 0) return false;
-    actor.reloadUntil = at + weapon.reloadMs; actor.event = { id: ++actor.eventId, type: "reload", actorId, at }; return true;
+    if (!weapon.magazine || actor.reloadUntil || ammo.magazine >= weapon.magazine || ammo.reserve <= 0) return false;
+    actor.reloadUntil = at + weapon.reloadMs;
+    actor.scopeLevel = 0;
+    actor.event = { id: ++actor.eventId, type: "reload", actorId, weapon: actor.weapon, at };
+    return true;
   }
+
   if (!Number.isSafeInteger(action.seq) || !Number.isFinite(action.yaw) || !Number.isFinite(action.pitch) || Math.abs(action.pitch) > 1.45 || !Number.isFinite(action.shotAt)) return false;
   if (action.seq <= actor.lastCombatSeq || action.seq > actor.lastCombatSeq + 1000) return false;
   actor.lastCombatSeq = action.seq;
-  const weapon = FPS_WEAPONS[actor.weapon]; const ammo = actor.ammo[actor.weapon];
-  if (actor.reloadUntil || at - actor.lastShotAt < weapon.fireMs || ammo.magazine <= 0) return false;
-  actor.lastShotAt = at; ammo.magazine--; actor.shots++;
+
+  const weapon = FPS_WEAPONS[actor.weapon];
+  const melee = actor.weapon === "knife";
+  const heavy = melee && !!action.heavy;
+  const cadence = heavy ? weapon.heavyFireMs ?? weapon.fireMs : weapon.fireMs;
+  // lastShotAt em 0 quer dizer que ainda não atirou nesta vida; sem isso, uma arma de
+  // cadência lenta ficaria travada logo após renascer.
+  if (actor.reloadUntil || (actor.lastShotAt && at - actor.lastShotAt < cadence)) return false;
+  const ammo = actor.ammo[actor.weapon];
+  if (!melee && ammo.magazine <= 0) return false;
+  if (!melee) ammo.magazine--;
+
+  const shotIndex = nextShotIndex(actor.weapon, actor, at);
+  actor.shotIndex = shotIndex;
+  actor.lastShotAt = at;
+  actor.shots++;
   actor.protectedUntil = 0;
-  actor.event = { id: ++actor.eventId, type: "shot", actorId, at };
+  actor.event = { id: ++actor.eventId, type: melee ? "knife" : "shot", actorId, weapon: actor.weapon, at };
+
+  const recoil = recoilAt(actor.weapon, shotIndex);
+  const cone = inaccuracy(actor.weapon, { speed: horizontalSpeed(actor.body), grounded: actor.body.grounded, crouched: actor.body.crouched, shotIndex });
+  const origin = { x: actor.body.x, y: actor.body.y + eyeHeight(actor.body.crouched), z: actor.body.z };
   const targetAt = Math.max(at - 200, Math.min(at, action.shotAt));
-  const origin = { x: actor.body.x, y: actor.body.y + (actor.body.crouched ? .96 : 1.58), z: actor.body.z };
-  const direction = { x: -Math.sin(action.yaw) * Math.cos(action.pitch), y: Math.sin(action.pitch), z: -Math.cos(action.yaw) * Math.cos(action.pitch) };
-  let hitTarget = false;
-  for (const pellet of Array.from({length: weapon.pellets}, (_, i) => i)) {
-    const spread = weapon.pellets > 1 ? (pellet - (weapon.pellets - 1) / 2) * .018 : 0;
-    const pelletDir = { ...direction, x: direction.x + spread, y: direction.y + spread * .35 };
-    // Reassign a direction local to each pellet for the slab test.
-    const hit = (center: {x:number;y:number;z:number}, half: {x:number;y:number;z:number}) => {
-      let near = 0, far = weapon.range;
-      for (const axis of ["x", "y", "z"] as const) { const d=pelletDir[axis],o=origin[axis],lo=center[axis]-half[axis],hi=center[axis]+half[axis]; if(Math.abs(d)<1e-8){if(o<lo||o>hi)return Infinity;continue;} let a=(lo-o)/d,b=(hi-o)/d;if(a>b)[a,b]=[b,a];near=Math.max(near,a);far=Math.min(far,b);if(near>far)return Infinity; } return near>=0&&near<=weapon.range?near:Infinity;
-    };
-    let closest = Infinity;
-    for (const box of patioMap.boxes) closest = Math.min(closest, hit({ x: box.x, y: box.y + box.height / 2, z: box.z }, { x: box.width/2, y: box.height/2, z: box.depth/2 }));
-    let target: FpsActor | undefined; let region: "head"|"body"|"legs" = "body";
+  let hitAnything = false;
+
+  for (let pellet = 0; pellet < weapon.pellets; pellet++) {
+    const spread = spreadOffset(actorId, shotIndex, pellet, cone);
+    const yaw = action.yaw + recoil.yaw + spread.yaw;
+    const pitch = clamp(action.pitch + recoil.pitch + spread.pitch, -1.45, 1.45);
+    const direction = { x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
+
+    let closest = weapon.range;
+    for (const box of ACTIVE_MAP.boxes) {
+      const distance = slabDistance(origin, direction, { x: box.x, y: box.y + box.height / 2, z: box.z },
+        { x: box.width / 2, y: box.height / 2, z: box.depth / 2 }, weapon.range);
+      if (distance < closest) closest = distance;
+    }
+
+    let target: FpsActor | undefined;
+    let region: FpsHitRegion = "chest";
+    let targetSample: FpsHistorySample | undefined;
     for (const other of world.actors.values()) {
       if (other === actor || !other.alive) continue;
-      const sample = [...other.history].reverse().find((item) => item.at <= targetAt) ?? other.history[0] ?? { ...other.body, at };
-      const h = sample.crouched ? 1.08 : 1.72;
-      const candidates = [{region:"head" as const, y:sample.y+h-.18, half:{x:.2,y:.19,z:.2}}, {region:"body" as const,y:sample.y+h*.58,half:{x:.34,y:.38,z:.22}}, {region:"legs" as const,y:sample.y+.38,half:{x:.28,y:.38,z:.2}}];
-      for (const candidate of candidates) { const distance=hit({x:sample.x,y:candidate.y,z:sample.z},candidate.half); if(distance<closest){closest=distance;target=other;region=candidate.region;} }
+      const sample = sampleAt(other, targetAt);
+      const hit = raycastPlayer(origin, direction, { x: sample.x, y: sample.y, z: sample.z, yaw: sample.yaw, crouched: sample.crouched }, weapon.range);
+      if (!hit || hit.distance >= closest) continue;
+      closest = hit.distance; target = other; region = hit.region; targetSample = sample;
     }
-    if (target && at >= actor.protectedUntil) {
-      hitTarget = true;
-      const damage = Math.round(weapon.damage[region] / weapon.pellets);
-      target.health = Math.max(0, target.health - damage);
-      const targetId = [...world.actors].find(([, value]) => value === target)?.[0];
-      target.event = { id: ++target.eventId, type: region === "head" ? "headshot" : "hit", actorId, targetId, damage, region, at };
-      actor.event = { id: ++actor.eventId, type: region === "head" ? "headshot" : "hit", actorId, targetId, damage, region, at };
-      if (region === "head") actor.headshots++;
-      if (target.health <= 0) {
-        target.alive = false; target.deaths++; actor.kills++;
-        target.event = { id: ++target.eventId, type: "death", actorId, targetId, damage, region, at };
-        actor.event = { id: ++actor.eventId, type: "kill", actorId, targetId, damage, region, at };
-        const timer = setTimeout(() => { const spawn = chooseFpsSpawn(world,target!); target!.body = initialBody(spawn.x,spawn.z);target!.queue.length=0;target!.health=100;target!.alive=true;target!.protectedUntil=Date.now()+2000;target!.ammo=Object.fromEntries(Object.values(FPS_WEAPONS).map((item)=>[item.id,{magazine:item.magazine,reserve:item.reserve}])) as FpsActor["ammo"];target!.event={id:++target!.eventId,type:"respawn",actorId:[...world.actors].find(([,value])=>value===target)?.[0]??"",at:Date.now()}; }, 3000);
-        timer.unref();
-      }
+    if (!target || !targetSample) continue;
+    // A proteção de respawn é do alvo; ela cai sozinha quando o protegido se move ou atira.
+    if (at < target.protectedUntil) continue;
+
+    hitAnything = true;
+    const behind = melee && isBehind(origin, targetSample);
+    const base = melee
+      ? heavy ? (behind ? weapon.heavyDamage ?? 180 : 65) : weapon.damage * (behind ? 2 : 1)
+      : weapon.damage * HIT_MULTIPLIERS[region];
+    const isHead = region === "head" && !melee;
+    const effect = applyArmor(base, weapon, target.armor, target.helmet, isHead);
+    target.armor = Math.max(0, target.armor - effect.armor);
+    const damage = Math.max(1, Math.round(effect.health));
+    target.health = Math.max(0, target.health - damage);
+
+    const shared = { actorId, targetId: target.id, damage, region: melee ? ("chest" as FpsHitRegion) : region, weapon: actor.weapon, at };
+    const kind = isHead ? "headshot" as const : "hit" as const;
+    target.event = { id: ++target.eventId, type: kind, ...shared };
+    actor.event = { id: ++actor.eventId, type: kind, ...shared };
+    if (isHead) actor.headshots++;
+
+    if (target.health <= 0) {
+      target.alive = false; target.deaths++; actor.kills++;
+      target.event = { id: ++target.eventId, type: "death", ...shared };
+      actor.event = { id: ++actor.eventId, type: "kill", ...shared };
+      const victim = target;
+      const timer = setTimeout(() => respawnFpsActor(world, victim), 3000);
+      timer.unref?.();
     }
   }
-  if (hitTarget) actor.hits++;
+  if (hitAnything) actor.hits++;
   return true;
 }
 
 export function fpsSnapshot(world: FpsWorld, players: FpsPlayer[], selfId: string, at = Date.now()): FpsSnapshot | null {
   const self = world.actors.get(selfId);
   if (!self) return null;
-  return { tick: world.tick, at, self: { body: { ...self.body }, lastSeq: self.lastSeq }, combat: { health:self.health,alive:self.alive,protectedUntil:self.protectedUntil,weapon:self.weapon,ammo:self.ammo,deaths:self.deaths,kills:self.kills,event:self.event },
+  return {
+    tick: world.tick, at,
+    self: { body: { ...self.body }, lastSeq: self.lastSeq },
+    combat: { health: self.health, armor: self.armor, helmet: self.helmet, alive: self.alive, protectedUntil: self.protectedUntil,
+      weapon: self.weapon, ammo: self.ammo, shotIndex: self.shotIndex, scopeLevel: self.scopeLevel, loadout: self.loadout,
+      reloadUntil: self.reloadUntil, deaths: self.deaths, kills: self.kills, event: self.event },
     players: players.flatMap((player) => {
       const actor = world.actors.get(player.id);
       return actor ? [{ id: player.id, name: player.name, color: player.color, connected: player.connected,
-        x: actor.body.x, y: actor.body.y, z: actor.body.z, yaw: actor.yaw, pitch: actor.pitch, crouched: actor.body.crouched, health:actor.health,alive:actor.alive,protectedUntil:actor.protectedUntil,
-        kills:actor.kills,deaths:actor.deaths,headshots:actor.headshots,shots:actor.shots,hits:actor.hits,weapon:actor.weapon,event:actor.event }] : [];
-    }) };
+        x: actor.body.x, y: actor.body.y, z: actor.body.z, yaw: actor.yaw, pitch: actor.pitch,
+        crouched: actor.body.crouched, walking: actor.walking,
+        health: actor.health, armor: actor.armor, alive: actor.alive, protectedUntil: actor.protectedUntil,
+        kills: actor.kills, deaths: actor.deaths, headshots: actor.headshots, shots: actor.shots, hits: actor.hits,
+        weapon: actor.weapon, event: actor.event }] : [];
+    }),
+  };
 }

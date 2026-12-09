@@ -1,31 +1,119 @@
 import { describe, expect, it } from "vitest";
+import { horizontalSpeed } from "../shared/movement.js";
 import type { FpsPlayer } from "../shared/types.js";
-import { createFpsWorld } from "./fps-world.js";
-import { advanceFpsBots, createFpsBotBrains, fpsHasLineOfSight } from "./fps-bots.js";
+import { advanceFpsWorld, createFpsWorld } from "./fps-world.js";
+import { advanceFpsBots, botLoadout, createFpsBotBrains, fpsHasLineOfSight } from "./fps-bots.js";
 
-const players:FpsPlayer[]=[
-  {id:"human",token:"h",name:"Humano",ready:true,connected:true,color:"#fff"},
-  {id:"bot",token:"b",name:"Bot 1",ready:true,connected:true,color:"#aaa",isBot:true},
+const players: FpsPlayer[] = [
+  { id: "alvo", token: "h", name: "Humano", ready: true, connected: true, color: "#fff" },
+  { id: "bot", token: "b", name: "Bot 1", ready: true, connected: true, color: "#aaa", isBot: true },
 ];
 
-describe("IA básica de bots FPS",()=>{
-  it("segue waypoints quando não encontra alvo visível",()=>{
-    expect(fpsHasLineOfSight({x:-28,y:1,z:-28},{x:-25,y:1,z:-28})).toBe(true);
-    expect(fpsHasLineOfSight({x:-5,y:1,z:-5},{x:5,y:1,z:5})).toBe(false);
-    const world=createFpsWorld(players);world.actors.get("bot")!.body.x=-5;world.actors.get("bot")!.body.z=-5;world.actors.get("human")!.body.x=5;world.actors.get("human")!.body.z=5;const brains=createFpsBotBrains(players);
-    advanceFpsBots(world,players,brains,"medio",1000);
-    expect(world.actors.get("bot")!.queue).toHaveLength(1);
-    expect(world.actors.get("bot")!.queue[0].input.forward).toBeGreaterThan(0);
+/** Posiciona os dois atores e devolve o mundo pronto. */
+function arena(bot: [number, number], human: [number, number]) {
+  const world = createFpsWorld(players);
+  const botActor = world.actors.get("bot")!;
+  const humanActor = world.actors.get("alvo")!;
+  [botActor.body.x, botActor.body.z] = bot;
+  [humanActor.body.x, humanActor.body.z] = human;
+  return { world, botActor, humanActor, brains: createFpsBotBrains(players) };
+}
+
+describe("IA de bots FPS", () => {
+  it("enxerga em campo aberto e é bloqueado pelas paredes do mid", () => {
+    expect(fpsHasLineOfSight({ x: -36, y: 1.6, z: 38 }, { x: -30, y: 1.3, z: 38 })).toBe(true);
+    // O corredor central tem parede em x = -8 e x = 8: atravessar o mapa na altura z = 16 é bloqueado.
+    expect(fpsHasLineOfSight({ x: -20, y: 1.6, z: 16 }, { x: 20, y: 1.3, z: 16 })).toBe(false);
   });
 
-  it("espera o tempo de reação antes de disparar contra um alvo visível",()=>{
-    const world=createFpsWorld(players);const bot=world.actors.get("bot")!,human=world.actors.get("human")!;
-    bot.body.x=-28;bot.body.z=-28;human.body.x=-22;human.body.z=-28;
-    const brains=createFpsBotBrains(players);
-    advanceFpsBots(world,players,brains,"medio",1000);
-    expect(bot.shots).toBe(0);
-    advanceFpsBots(world,players,brains,"medio",1700);
-    expect(bot.shots).toBe(1);
-    expect(human.health).toBeLessThan(100);
+  it("segue waypoints quando não encontra alvo visível", () => {
+    const { world, botActor, brains } = arena([-20, 16], [20, 16]);
+    advanceFpsBots(world, players, brains, "medio", 1000);
+    expect(botActor.queue).toHaveLength(1);
+    expect(botActor.queue[0].input.forward).toBeGreaterThan(0);
+    expect(botActor.shots).toBe(0);
+  });
+
+  it("espera o tempo de reação antes de disparar contra um alvo visível", () => {
+    const { world, botActor, humanActor, brains } = arena([-36, 38], [-30, 38]);
+    advanceFpsBots(world, players, brains, "medio", 1000);
+    expect(botActor.shots).toBe(0);
+    advanceFpsBots(world, players, brains, "medio", 1700);
+    expect(botActor.shots).toBe(1);
+    expect(humanActor.health).toBeLessThan(100);
+  });
+
+  it("freia para atirar em vez de disparar correndo", () => {
+    const { world, botActor, brains } = arena([-36, 38], [-30, 38]);
+    // Bot já em deslocamento, como se vinha correndo por um corredor.
+    botActor.body.vx = 5; botActor.body.vz = 2;
+    expect(horizontalSpeed(botActor.body)).toBeGreaterThan(2);
+    advanceFpsBots(world, players, brains, "medio", 1000); // vê o alvo e começa a reagir
+    advanceFpsBots(world, players, brains, "medio", 1700); // passado o tempo de reação, engaja
+    // Engajando, o comando que ele emite é de parar, não de avançar.
+    const command = botActor.queue.at(-1)!;
+    expect(command.input.forward).toBe(0);
+    expect(command.input.right).toBe(0);
+    // E, ainda em velocidade, não gasta o pente: só atira depois de frear.
+    expect(botActor.shots).toBe(0);
+  });
+
+  it("cada dificuldade recebe um loadout coerente", () => {
+    expect(botLoadout("facil").primary).toBe("mp5");
+    expect(botLoadout("dificil").primary).toBe("ak47");
+    expect(botLoadout("medio").primary).toBe("m4a1");
+    // Devolve uma cópia, para um bot não alterar a tabela de dificuldade.
+    const copy = botLoadout("medio");
+    copy.primary = "awp";
+    expect(botLoadout("medio").primary).toBe("m4a1");
+  });
+
+  it("o bot difícil compensa o recuo mais que o fácil", () => {
+    const alvoLonge: [number, number] = [-30, 38];
+    const facil = arena([-36, 38], alvoLonge);
+    const dificil = arena([-36, 38], alvoLonge);
+    for (const [cenario, nivel] of [[facil, "facil"], [dificil, "dificil"]] as const) {
+      cenario.botActor.shotIndex = 8;
+      advanceFpsBots(cenario.world, players, cenario.brains, nivel, 1000);
+      advanceFpsBots(cenario.world, players, cenario.brains, nivel, 4000);
+    }
+    const miraFacil = facil.botActor.queue.at(-1)!.pitch;
+    const miraDificil = dificil.botActor.queue.at(-1)!.pitch;
+    // Compensar significa puxar a mira para baixo contra o padrão que sobe.
+    expect(miraDificil).toBeLessThan(miraFacil);
+  });
+
+  it("a precisão cresce com a dificuldade e cai com a distância", () => {
+    // Banco determinístico: bot contra alvo parado na faixa aberta em z = 38, sem paredes
+    // no caminho. Sem perambulação pelo mapa, o resultado é estável e comparável entre níveis.
+    const bench = (nivel: Parameters<typeof advanceFpsBots>[3], distancia: number) => {
+      const world = createFpsWorld(players);
+      const bot = world.actors.get("bot")!, alvo = world.actors.get("alvo")!;
+      const loadout = botLoadout(nivel);
+      bot.loadout = loadout; bot.weapon = loadout.primary;
+      bot.ammo[loadout.primary] = { magazine: 30, reserve: 9999 };
+      bot.body.x = -40; bot.body.z = 38;
+      const brains = createFpsBotBrains(players);
+      for (let tick = 0; tick < 420; tick++) {
+        // Alvo imortal e imóvel: isola a mira do bot de tudo o mais.
+        alvo.alive = true; alvo.health = 100; alvo.armor = 100;
+        alvo.body.x = -40 + distancia; alvo.body.z = 38; alvo.body.vx = 0; alvo.body.vz = 0;
+        advanceFpsBots(world, players, brains, nivel, 1000 + tick * (1000 / 60));
+        advanceFpsWorld(world, players);
+      }
+      return bot.shots ? bot.hits / bot.shots : 0;
+    };
+
+    const perto = { facil: bench("facil", 8), medio: bench("medio", 8), dificil: bench("dificil", 8) };
+    expect(perto.facil).toBeLessThan(perto.medio);
+    expect(perto.medio).toBeLessThanOrEqual(perto.dificil);
+
+    const media = { facil: bench("facil", 20), medio: bench("medio", 20), dificil: bench("dificil", 20) };
+    expect(media.facil).toBeLessThan(media.medio);
+    expect(media.medio).toBeLessThan(media.dificil);
+
+    // Mais longe todos erram mais: ninguém vira atirador perfeito à distância.
+    expect(bench("dificil", 35)).toBeLessThan(media.dificil);
+    expect(media.dificil).toBeLessThan(perto.dificil);
   });
 });

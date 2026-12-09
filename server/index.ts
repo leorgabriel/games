@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import { botStep } from "../games/truco/server/bot.js";
 import { choosePokerBotAction } from "../games/poker/engine/poker-bot.js";
 import { ClientAction, RoomSummary, View } from "../shared/protocol.js";
+import { ALLOWED_REACTIONS } from "../shared/reactions.js";
 import {
   Config,
   Game,
@@ -62,7 +63,7 @@ const clean = (value: unknown, max: number) =>
 const pokerHandLabel = (hole: import("../games/poker/engine/poker.js").PokerCard[], board: import("../games/poker/engine/poker.js").PokerCard[]) => {
   if (board.length !== 5) return null;
   const score = bestPokerHand([...hole, ...board]);
-  return score[0] === 8 && score[1] === 14 ? "Royal flush" : (["Carta alta", "Par", "Dois pares", "Trinca", "SequÃªncia", "Flush", "Full house", "Quadra", "Straight flush"] as const)[score[0]];
+  return score[0] === 8 && score[1] === 14 ? "Royal flush" : (["Carta alta", "Par", "Dois pares", "Trinca", "Sequência", "Flush", "Full house", "Quadra", "Straight flush"] as const)[score[0]];
 };
 const summary = (): RoomSummary[] =>
   [...rooms.values()]
@@ -232,11 +233,11 @@ function action(room: Room, seat: number, value: ClientAction) {
       decideSpecial(g, seat, value.play);
       break;
     case "next":
-      if (g.phase !== "handOver") throw new Error("MÃ£o ainda em andamento");
+      if (g.phase !== "handOver") throw new Error("Mão ainda em andamento");
       startHand(g);
       break;
     default:
-      throw new Error("AÃ§Ã£o desconhecida");
+      throw new Error("Ação desconhecida");
   }
   if (g.phase === "handOver") room.nextAt = now() + 3500;
   setDeadline(room);
@@ -293,15 +294,15 @@ io.on("connection", (socket) => {
           : [2, 4, 6].includes(c.seats)) ||
         ![0, 30, 60].includes(c.turnSeconds)
       )
-        throw new Error("ConfiguraÃ§Ã£o invÃ¡lida");
+        throw new Error("Configuração inválida");
       if (c.gameType === "poker") {
         const poker = c.poker;
         if (!poker || !Number.isInteger(Number(poker.startingStack)) || Number(poker.startingStack) < 100 || Number(poker.startingStack) > 1_000_000 || !Number.isInteger(Number(poker.smallBlind)) || Number(poker.smallBlind) < 1 || !Number.isInteger(Number(poker.bigBlind)) || Number(poker.bigBlind) <= Number(poker.smallBlind) || Number(poker.bigBlind) > Number(poker.startingStack) || !Number.isInteger(Number(poker.levelMinutes)) || Number(poker.levelMinutes) < 1 || Number(poker.levelMinutes) > 120)
-          throw new Error("ConfiguraÃ§Ã£o do torneio invÃ¡lida");
+          throw new Error("Configuração do torneio inválida");
       }
       if (c.gameType === "blackjack") {
         const b = c.blackjack;
-        if (!b || ![b.startingStack, b.minBet, b.maxBet].every((n) => Number.isSafeInteger(Number(n)) && Number(n) > 0) || b.minBet > b.maxBet || b.maxBet > b.startingStack || b.startingStack > 1_000_000) throw new Error("Limites de blackjack invÃ¡lidos");
+        if (!b || ![b.startingStack, b.minBet, b.maxBet].every((n) => Number.isSafeInteger(Number(n)) && Number(n) > 0) || b.minBet > b.maxBet || b.maxBet > b.startingStack || b.startingStack > 1_000_000) throw new Error("Limites de blackjack inválidos");
       }
       const config: Config = {
         gameType: c.gameType ?? "truco",
@@ -336,7 +337,7 @@ io.on("connection", (socket) => {
           config.rules.maoEspecialNoPontoN < 1 ||
           config.rules.maoEspecialNoPontoN >= config.target)
       )
-        throw new Error("Ponto da mÃ£o especial invÃ¡lido");
+        throw new Error("Ponto da mão especial inválido");
       const game = createGame(config);
       let roomCode = code();
       while (rooms.has(roomCode)) roomCode = code();
@@ -355,7 +356,7 @@ io.on("connection", (socket) => {
   socket.on("join", (raw: { code: string; name: string }) =>
     safe(() => {
       const room = rooms.get(clean(raw?.code, 5).toUpperCase());
-      if (!room) throw new Error("Sala nÃ£o encontrada");
+      if (!room) throw new Error("Sala não encontrada");
       const previous = findRoom(token);
       if (previous && previous !== room)
         throw new Error("Saia da sala atual antes de entrar em outra");
@@ -376,7 +377,7 @@ io.on("connection", (socket) => {
           bot: false,
           connected: true,
         };
-      } else throw new Error("Partida jÃ¡ comeÃ§ou");
+      } else throw new Error("Partida já começou");
       if (
         !room.game.players.find((p) => p?.token === room.hostToken)?.connected
       )
@@ -392,14 +393,14 @@ io.on("connection", (socket) => {
     safe(() => {
       const room = findRoom(token);
       if (!room || room.game.phase !== "lobby")
-        throw new Error("Lobby indisponÃ­vel");
+        throw new Error("Lobby indisponível");
       const from = member(room, token);
       if (
         !Number.isInteger(target) ||
         target < 0 ||
         target >= room.game.config.seats
       )
-        throw new Error("Assento invÃ¡lido");
+        throw new Error("Assento inválido");
       if (target === from) return;
       const player = room.game.players[from]!;
       const other = room.game.players[target];
@@ -413,8 +414,8 @@ io.on("connection", (socket) => {
     safe(() => {
       const room = findRoom(token);
       if (!room || room.game.phase !== "lobby" || room.game.config.gameType !== "truco")
-        throw new Error("SÃ³ Ã© possÃ­vel escolher o time no lobby");
-      if (target !== 0 && target !== 1) throw new Error("Time invÃ¡lido");
+        throw new Error("Só é possível escolher o time no lobby");
+      if (target !== 0 && target !== 1) throw new Error("Time inválido");
       const from = member(room, token);
       if (teamOf(from) === target) return;
       const to = room.game.players.findIndex(
@@ -422,7 +423,7 @@ io.on("connection", (socket) => {
       );
       if (to < 0)
         throw new Error(
-          `O Time ${target === 0 ? "Azul" : "Vermelho"} estÃ¡ cheio`,
+          `O Time ${target === 0 ? "Azul" : "Vermelho"} está cheio`,
         );
       const player = room.game.players[from]!;
       room.game.players[from] = null;
@@ -434,13 +435,13 @@ io.on("connection", (socket) => {
     safe(() => {
       const room = findRoom(token);
       if (!room || room.hostToken !== token || room.game.phase !== "lobby")
-        throw new Error("Apenas o anfitriÃ£o no lobby");
+        throw new Error("Apenas o anfitrião no lobby");
       if (
         !Number.isInteger(target) ||
         target < 0 ||
         target >= room.game.config.seats
       )
-        throw new Error("Assento invÃ¡lido");
+        throw new Error("Assento inválido");
       const p = room.game.players[target];
       if (p && !p.bot) throw new Error("Assento ocupado");
       room.game.players[target] = p
@@ -459,9 +460,9 @@ io.on("connection", (socket) => {
     safe(() => {
       const room = findRoom(token);
       if (!room || room.hostToken !== token || room.game.phase !== "lobby")
-        throw new Error("Apenas o anfitriÃ£o no lobby");
+        throw new Error("Apenas o anfitrião no lobby");
       if (target === room.game.players.findIndex((p) => p?.token === token))
-        throw new Error("NÃ£o pode expulsar a si mesmo");
+        throw new Error("Não pode expulsar a si mesmo");
       const p = room.game.players[target];
       if (!p) return;
       room.game.players[target] = null;
@@ -473,14 +474,14 @@ io.on("connection", (socket) => {
     safe(() => {
       const room = findRoom(token);
       if (!room || room.hostToken !== token || room.game.phase !== "lobby")
-        throw new Error("Apenas o anfitriÃ£o no lobby");
+        throw new Error("Apenas o anfitrião no lobby");
       const { from, to } = target ?? {};
       if (
         ![from, to].every(
           (n) => Number.isInteger(n) && n >= 0 && n < room.game.config.seats,
         )
       )
-        throw new Error("Assento invÃ¡lido");
+        throw new Error("Assento inválido");
       if (from === to) return;
       const a = room.game.players[from],
         b = room.game.players[to];
@@ -493,21 +494,21 @@ io.on("connection", (socket) => {
     safe(() => {
       const room = findRoom(token);
       if (!room || room.hostToken !== token)
-        throw new Error("Apenas o anfitriÃ£o inicia");
+        throw new Error("Apenas o anfitrião inicia");
       if (room.game.config.gameType === "poker") {
-        if (room.game.phase !== "lobby" || room.poker) throw new Error("O torneio jÃ¡ foi iniciado");
-        if (!room.game.config.poker) throw new Error("ConfiguraÃ§Ã£o de pÃ´quer ausente");
+        if (room.game.phase !== "lobby" || room.poker) throw new Error("O torneio já foi iniciado");
+        if (!room.game.config.poker) throw new Error("Configuração de pôquer ausente");
         room.poker = createPokerGame(room.game.players, room.game.config.poker);
         startPokerTournament(room.poker, now());
         room.pokerTurnStartedAt = now();
         room.game.phase = room.poker.phase === "preflop" ? "playing" : room.poker.phase;
         room.game.turn = room.poker.turn;
       } else if (room.game.config.gameType === "blackjack") {
-        if (room.game.phase !== "lobby" || !room.game.config.blackjack) throw new Error("Mesa indisponÃ­vel");
+        if (room.game.phase !== "lobby" || !room.game.config.blackjack) throw new Error("Mesa indisponível");
         room.blackjack = createBlackjackGame(room.game.players, room.game.config.blackjack);
         room.blackjackDeadline = now() + 60_000; room.game.phase = "playing";
       } else if (room.game.config.gameType === "cacheta") {
-        if (room.game.phase !== "lobby") throw new Error("Mesa indisponÃ­vel");
+        if (room.game.phase !== "lobby") throw new Error("Mesa indisponível");
         room.cacheta = createCachetaGame(room.game.players);
         room.cachetaBotAt = now() + 900;
         room.game.phase = "playing";
@@ -532,7 +533,7 @@ io.on("connection", (socket) => {
   );
   socket.on("pokerAction", (value: PokerAction) => safe(() => {
     const room = findRoom(token);
-    if (!room?.poker) throw new Error("Mesa de pÃ´quer nÃ£o encontrada");
+    if (!room?.poker) throw new Error("Mesa de pôquer não encontrada");
     const seat = member(room, token);
     actPoker(room.poker, seat, value.type, value.type === "raise" ? value.amount : undefined);
     room.pokerTurnStartedAt = now();
@@ -543,7 +544,7 @@ io.on("connection", (socket) => {
     broadcast(room);
   }));
   socket.on("blackjackAction", (value: BlackjackAction) => safe(() => {
-    const room = findRoom(token); if (!room?.blackjack) throw new Error("Mesa de blackjack nÃ£o encontrada");
+    const room = findRoom(token); if (!room?.blackjack) throw new Error("Mesa de blackjack não encontrada");
     const seat = member(room, token); const before = `${room.blackjack.handNumber}:${room.blackjack.phase}:${room.blackjack.turn}:${room.blackjack.handIndex}`;
     actBlackjack(room.blackjack, seat, value);
     if (`${room.blackjack.handNumber}:${room.blackjack.phase}:${room.blackjack.turn}:${room.blackjack.handIndex}` !== before) room.blackjackDeadline = now() + 60_000;
@@ -552,7 +553,7 @@ io.on("connection", (socket) => {
   }));
   socket.on("cachetaAction", (value: CachetaAction) => safe(() => {
     const room = findRoom(token);
-    if (!room?.cacheta) throw new Error("Mesa de Cacheta nÃ£o encontrada");
+    if (!room?.cacheta) throw new Error("Mesa de Cacheta não encontrada");
     actCacheta(room.cacheta, member(room, token), value);
     room.game.phase = room.cacheta.phase;
     room.game.turn = room.cacheta.turn;
@@ -562,8 +563,8 @@ io.on("connection", (socket) => {
   socket.on("action", (value: ClientAction) =>
     safe(() => {
       const room = findRoom(token);
-      if (!room) throw new Error("Sala nÃ£o encontrada");
-      if (room.game.config.gameType !== "truco") throw new Error("AÃ§Ã£o indisponÃ­vel neste jogo");
+      if (!room) throw new Error("Sala não encontrada");
+      if (room.game.config.gameType !== "truco") throw new Error("Ação indisponível neste jogo");
       action(room, member(room, token), value);
     }),
   );
@@ -579,7 +580,7 @@ io.on("connection", (socket) => {
         room.game.config.rules.blockChat &&
         !["lobby", "handOver", "finished"].includes(room.game.phase)
       )
-        throw new Error("Chat pausado durante a mÃ£o");
+        throw new Error("Chat pausado durante a mão");
       room.messages.push({
         name: room.game.players[seat]!.name,
         text,
@@ -594,15 +595,7 @@ io.on("connection", (socket) => {
       const room = findRoom(token);
       if (!room) return;
       const seat = member(room, token);
-      const allowed = [
-        "ðŸ‘",
-        "ðŸ”¥",
-        "ðŸ˜Ž",
-        "Truco!",
-        "Vamos que vamos!",
-        "Corre!",
-      ];
-      if (!allowed.includes(raw)) throw new Error("ReaÃ§Ã£o invÃ¡lida");
+      if (!ALLOWED_REACTIONS.includes(raw)) throw new Error("Reação inválida");
       room.messages.push({
         name: room.game.players[seat]!.name,
         text: raw,
@@ -617,7 +610,7 @@ io.on("connection", (socket) => {
     safe(() => {
       const room = findRoom(token);
       if (!room || room.hostToken !== token || room.game.phase !== "finished")
-        throw new Error("Revanche indisponÃ­vel");
+        throw new Error("Revanche indisponível");
       if (room.cacheta) {
         room.cacheta = createCachetaGame(room.game.players);
         room.game.phase = "playing";

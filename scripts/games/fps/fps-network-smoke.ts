@@ -2,6 +2,10 @@ import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { io, type Socket } from "socket.io-client";
 import type { FpsRoomView, FpsSnapshot } from "../../../games/fps/shared/types.js";
+import { ACTIVE_MAP } from "../../../games/fps/shared/map.js";
+
+// Limite derivado do mapa, não fixo: o servidor nunca deve aceitar posição fora da arena.
+const bound = ACTIVE_MAP.halfSize + 2;
 
 const port = 42000 + Math.floor(Math.random() * 1000);
 const origin = `http://127.0.0.1:${port}`;
@@ -34,7 +38,7 @@ try {
   const host = await connect(`network-host-${port}`);
   let guest = await connect(`network-guest-${port}`);
   const created = state(host, (view) => view.phase === "lobby", "criar sala");
-  host.emit("create", { name: "Anfitrião", config: { maxPlayers: 10, durationMinutes: 5, mapId: "patio" } });
+  host.emit("create", { name: "Anfitrião", config: { maxPlayers: 10, durationMinutes: 5, mapId: "duna" } });
   const room = await created;
   const joined = state(guest, (view) => view.code === room.code, "entrar na sala");
   guest.emit("join", { code: room.code, name: "Convidado" }); const guestView = await joined;
@@ -51,7 +55,7 @@ try {
   for (let seq = 1; seq <= 45; seq++) { host.emit("input", input(seq)); await delay(17); }
   await waitFor(() => (latest.get(guest)?.players.find((player) => player.id === room.myId)?.z ?? 0) > firstHost.z + .5, "movimento remoto");
   const seenByGuest = latest.get(guest)!;
-  if (seenByGuest.players.length !== 2 || seenByGuest.players.some((player) => Math.abs(player.x) > 35 || Math.abs(player.z) > 35)) throw new Error("Snapshot remoto inválido ou posição falsificada aceita");
+  if (seenByGuest.players.length !== 2 || seenByGuest.players.some((player) => Math.abs(player.x) > bound || Math.abs(player.z) > bound)) throw new Error("Snapshot remoto inválido ou posição falsificada aceita");
   guest.disconnect();
   guest = await connect(`network-guest-${port}`);
   const resumed = await waitFor(() => { const snapshot = latest.get(guest); return snapshot?.players.some((player) => player.id === guestView.myId) ? snapshot : false; }, "reconexão");

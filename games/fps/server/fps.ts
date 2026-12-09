@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Server, Socket } from "socket.io";
 import type { FpsCombatAction, FpsInputPacket, FpsPlayer, FpsRoomConfig, FpsRoomSummary, FpsRoomView, FpsMatch } from "../shared/types.js";
 import { advanceFpsWorld, combatAction, createFpsWorld, fpsSnapshot, queueFpsInput, resetFpsActorInput, type FpsWorld } from "./fps-world.js";
-import { advanceFpsBots, createFpsBotBrains, type FpsBotBrain } from "./fps-bots.js";
+import { advanceFpsBots, botLoadout, createFpsBotBrains, type FpsBotBrain } from "./fps-bots.js";
 import { buildFpsMatchResult } from "./fps-match.js";
 
 type FpsRoom = { code: string; hostToken: string; phase: FpsRoomView["phase"]; config: FpsRoomConfig; players: FpsPlayer[]; sockets: Map<string, string>; offlineAt: Map<string, number>; world?: FpsWorld; match?: FpsMatch; botBrains?: Map<string,FpsBotBrain> };
@@ -73,7 +73,7 @@ export function setupFps(io: Server): void {
         killLimit: [0, 10, 20, 30, 40].includes(killLimit) ? killLimit as FpsRoomConfig["killLimit"] : 0,
         botCount: Number.isFinite(botCount) ? Math.max(0, Math.min(normalizedMaxPlayers-1, botCount)) : 0,
         botDifficulty: ["facil","medio","dificil"].includes(String(botDifficulty)) ? botDifficulty as FpsRoomConfig["botDifficulty"] : "medio",
-        maxPlayers: normalizedMaxPlayers, mapId: "patio" };
+        maxPlayers: normalizedMaxPlayers, mapId: "duna" };
       let code: string; do { code = randomBytes(4).toString("hex").slice(0, 5).toUpperCase(); } while (rooms.has(code));
       const room: FpsRoom = { code, hostToken: token, phase: "lobby", config, players: [{ id: randomBytes(6).toString("hex"), token, name, ready: true, connected: true, color: colors[0] }], sockets: new Map([[token, socket.id]]), offlineAt: new Map() };
       rooms.set(code, room); socket.join(code); publishRoom(room);
@@ -87,6 +87,19 @@ export function setupFps(io: Server): void {
       if (!name) throw new Error("Digite seu apelido.");
       room.players.push({ id: randomBytes(6).toString("hex"), token, name, ready: false, connected: true, color: colors[room.players.length % colors.length] });
       room.sockets.set(token, socket.id); socket.join(room.code); publishRoom(room);
+    }));
+    // Ajuste da sala já criada: sem isto, o anfitrião teria de sair e criar outra só para pôr bots.
+    socket.on("config", (value: Partial<FpsRoomConfig>) => safe(() => {
+      const room = currentRoom();
+      if (!room || room.hostToken !== token || room.phase !== "lobby") throw new Error("Apenas o anfitrião ajusta a sala no lobby.");
+      const botCount = Math.floor(Number(value?.botCount));
+      if (Number.isFinite(botCount)) room.config.botCount = Math.max(0, Math.min(room.config.maxPlayers - 1, botCount));
+      if (["facil", "medio", "dificil"].includes(String(value?.botDifficulty))) room.config.botDifficulty = value!.botDifficulty!;
+      const killLimit = Number(value?.killLimit);
+      if ([0, 10, 20, 30, 40].includes(killLimit)) room.config.killLimit = killLimit as FpsRoomConfig["killLimit"];
+      const duration = Number(value?.durationMinutes);
+      if ([3, 5, 10, 15].includes(duration)) room.config.durationMinutes = duration as FpsRoomConfig["durationMinutes"];
+      publishRoom(room);
     }));
     socket.on("ready", (ready: boolean) => safe(() => {
       const room = currentRoom(); if (!room || room.phase !== "lobby") return;
@@ -108,7 +121,8 @@ export function setupFps(io: Server): void {
     });
     socket.on("combat", (action: FpsCombatAction) => {
       const room = currentRoom();
-      if (!room?.world || room.phase !== "playing") return;
+      const escolhendoLoadout = room?.phase === "countdown" && action?.type === "loadout";
+      if (!room?.world || (room.phase !== "playing" && !escolhendoLoadout)) return;
       const player = room.players.find((item) => item.token === token);
       if (!player) return;
       const actor = room.world.actors.get(player.id); const previousEventId = actor?.event?.id ?? 0;
@@ -205,8 +219,8 @@ export function setupFps(io: Server): void {
     for(let index=0;index<botCount;index++)room.players.push({id:randomBytes(6).toString("hex"),token:`bot:${randomBytes(18).toString("hex")}`,name:`Bot ${index+1}`,ready:true,connected:true,color:colors[(room.players.length)%colors.length],isBot:true});
     room.world = createFpsWorld(room.players);
     room.botBrains=createFpsBotBrains(room.players);
-    const botWeapon=room.config.botDifficulty==="facil"?"pistol":"rifle";
-    for(const player of room.players)if(player.isBot){const actor=room.world.actors.get(player.id);if(actor)actor.weapon=botWeapon;}
+    const loadout = botLoadout(room.config.botDifficulty);
+    for (const player of room.players) if (player.isBot) combatAction(room.world, room.players, player.id, { type: "loadout", ...loadout });
     room.phase = "countdown";
     room.match = { countdownEndsAt: Date.now() + 5000, feed: [] };
     publishRoom(room);
