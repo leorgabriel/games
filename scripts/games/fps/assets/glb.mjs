@@ -4,7 +4,7 @@
 export function createGlb() {
   const chunks = [];
   let byteLength = 0;
-  const bufferViews = [], accessors = [], images = [], textures = [], materials = [], meshes = [], nodes = [];
+  const bufferViews = [], accessors = [], images = [], textures = [], materials = [], meshes = [], nodes = [], skins = [];
 
   const pushView = (bytes, target) => {
     const padding = (4 - (byteLength % 4)) % 4;
@@ -14,7 +14,7 @@ export function createGlb() {
     return bufferViews.length - 1;
   };
   const pushAccessor = (array, type, componentType, target, extra = {}) => {
-    const size = { SCALAR: 1, VEC2: 2, VEC3: 3 }[type];
+    const size = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[type];
     accessors.push({ bufferView: pushView(array, target), componentType, count: array.length / size, type, ...extra });
     return accessors.length - 1;
   };
@@ -52,14 +52,68 @@ export function createGlb() {
       const indices = position.count > 65535 ? Uint32Array.from(index) : Uint16Array.from(index);
       meshes.push({ name, primitives: [{ attributes, indices: pushAccessor(indices, "SCALAR", indices instanceof Uint32Array ? 5125 : 5123, 34963), material }] });
       nodes.push({ name, mesh: meshes.length - 1 });
+      return { mesh: meshes.length - 1, node: nodes.length - 1, attributes };
+    },
+    /**
+     * Esqueleto: um nó por osso, na mesma hierarquia, mais as matrizes inversas de repouso.
+     * Os ossos entram com a pose em que o arquivo está — é ela que as inversas desfazem —, e
+     * quem usar o modelo move os nós a partir daí.
+     *
+     * `bones` é a lista do three (skeleton.bones) já com matrixWorld em dia, e `toMeters` a
+     * matriz que leva o arquivo para as unidades do jogo (os FBX vêm em centímetros).
+     *
+     * `rest` são as matrizes de mundo da pose em que os vértices foram gravados; sem ela vale
+     * a pose atual. As duas só diferem quando o conversor já deixou algum osso posado — os
+     * dedos fechados dos braços, por exemplo —, e é a diferença entre elas que o jogo mostra:
+     * inversa do repouso desfaz, nó posado refaz.
+     */
+    addSkin(THREE, bones, toMeters, rest) {
+      const índice = new Map(bones.map((bone, i) => [bone.uuid, i]));
+      const primeiro = nodes.length;
+      const mundo = bones.map((bone) => toMeters.clone().multiply(bone.matrixWorld));
+      const repouso = bones.map((bone, i) => (rest ? toMeters.clone().multiply(rest[i]) : mundo[i]));
+      const inversas = new Float32Array(bones.length * 16);
+      const local = new THREE.Matrix4(), posição = new THREE.Vector3(), giro = new THREE.Quaternion(), escala = new THREE.Vector3();
+      bones.forEach((bone, i) => {
+        inversas.set(repouso[i].clone().invert().elements, i * 16);
+        // Transformação local: em relação ao osso pai, ou ao mundo se este osso é raiz da lista.
+        const pai = índice.get(bone.parent?.uuid);
+        local.copy(pai === undefined ? mundo[i] : mundo[pai].clone().invert().multiply(mundo[i]));
+        local.decompose(posição, giro, escala);
+        const filhos = bone.children.filter((c) => índice.has(c.uuid)).map((c) => primeiro + índice.get(c.uuid));
+        nodes.push({
+          name: bone.name,
+          translation: posição.toArray().map((v) => +v.toFixed(6)),
+          rotation: giro.toArray().map((v) => +v.toFixed(6)),
+          scale: escala.toArray().map((v) => +v.toFixed(6)),
+          ...(filhos.length ? { children: filhos } : {}),
+        });
+      });
+      const raízes = bones.filter((bone) => índice.get(bone.parent?.uuid) === undefined).map((bone) => primeiro + índice.get(bone.uuid));
+      skins.push({
+        joints: bones.map((_, i) => primeiro + i),
+        inverseBindMatrices: pushAccessor(inversas, "MAT4", 5126),
+        ...(raízes.length === 1 ? { skeleton: raízes[0] } : {}),
+      });
+      return { skin: skins.length - 1, joints: bones.map((_, i) => primeiro + i), roots: raízes };
+    },
+    /** Liga uma malha já criada a um esqueleto, com os pesos da pele de cada vértice. */
+    bindSkin(meshIndex, nodeIndex, skinIndex, geometry) {
+      const joints = geometry.getAttribute("skinIndex"), weights = geometry.getAttribute("skinWeight");
+      const attributes = meshes[meshIndex].primitives[0].attributes;
+      attributes.JOINTS_0 = pushAccessor(Uint16Array.from(joints.array), "VEC4", 5123, 34962);
+      attributes.WEIGHTS_0 = pushAccessor(Float32Array.from(weights.array), "VEC4", 5126, 34962);
+      nodes[nodeIndex].skin = skinIndex;
     },
     /** Monta o arquivo; `extras` vai para scene.extras (vira userData da cena no GLTFLoader). */
     toBuffer(sceneName, extras) {
       const gltf = {
         asset: { version: "2.0", generator: "scripts/games/fps/assets" },
         scene: 0,
-        scenes: [{ name: sceneName, nodes: nodes.map((_, i) => i), ...(extras ? { extras } : {}) }],
+        // Só os nós sem pai entram na cena: os ossos filhos já vêm pela hierarquia.
+        scenes: [{ name: sceneName, nodes: nodes.map((_, i) => i).filter((i) => !nodes.some((n) => n.children?.includes(i))), ...(extras ? { extras } : {}) }],
         nodes, meshes, materials, accessors, bufferViews,
+        ...(skins.length ? { skins } : {}),
         ...(textures.length ? { textures, images, samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }] } : {}),
         buffers: [{ byteLength }],
       };
