@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { FpsTeam } from "../../../../games/fps/shared/map";
-import { instantiateArms, loadArms, type ArmRig, type HandTarget } from "./armModel";
+import { instantiateArms, loadArms, type ArmRig, type ArmSide, type HandTarget } from "./armModel";
 import { FPS_WEAPONS, type FpsWeaponId } from "../../../../games/fps/shared/weapons";
 import { instantiateAk74, loadAk74, setAk74Environment } from "./ak74Model";
 import type { FpsAkSkin } from "./fpsSettings";
@@ -55,6 +55,11 @@ type ViewSetup = {
   /** Deslocamento da arma em relação à âncora (o punho fica perto dela). */
   offset: [number, number, number];
   yaw: number;
+  /** Quanto a arma levanta a ponta e gira sobre o próprio eixo (a faca fica em pé na tela). */
+  pitch?: number;
+  roll?: number;
+  /** A mão direita é o braço inteiro, com manga, em vez do punho avulso. */
+  fullArm?: boolean;
   /** Mão direita no punho e esquerda no guarda-mão, no espaço da arma. */
   right: Grip;
   left?: Grip;
@@ -80,12 +85,17 @@ const VIEW: Record<FpsWeaponId, ViewSetup> = {
   awp: { offset: [-0.02, 0.03, 0.12], yaw: 0.05, right: gripAt(-0.11, 0.025), left: foregripAt(-0.07, -0.49) },
   // Escopeta: coronha inglesa, sem cabo de pistola — a direita segura o colo da coronha.
   shotgun: { offset: [-0.02, 0.02, 0.12], yaw: 0.05, right: gripAt(-0.035, -0.03, 0.45), left: foregripAt(-0.022, -0.34) },
-  // Karambit: o cabo fica deitado no eixo Z e a mão o abraça como a um cabo de ferramenta.
-  knife: { offset: [0, 0.05, 0.12], yaw: 0, right: { at: [0, 0, 0.05], along: [0, 0, 1], palm: [-0.3, 0.95, 0] } },
+  // Karambit: o cabo fica no eixo Z e a mão o abraça por baixo e pela direita. É o braço
+  // inteiro que segura: aqui a mão fica no meio da tela, e o punho avulso, sem antebraço,
+  // parecia uma mão gigante solta no ar.
+  knife: {
+    offset: [-0.035, 0.06, -0.02], yaw: 0.34, pitch: 0.5, roll: -0.25, fullArm: true,
+    right: { at: [0, 0, 0.055], along: [0, 0, 1], palm: [-0.75, 0.66, 0] },
+  },
 };
 
 /** Onde o punho da arma fica em relação à mão direita do avatar (ver characterModel). */
-const AVATAR_GRIP = { x: 0, y: -0.02, z: -0.06 };
+const AVATAR_GRIP = { x: -0.025, y: -0.03, z: -0.07 };
 
 type WeaponAsset = { template: THREE.Object3D; muzzle: THREE.Vector3; materials: THREE.MeshStandardMaterial[] };
 const loader = new GLTFLoader();
@@ -149,38 +159,64 @@ function cloneAsset(asset: WeaponAsset, own: boolean): THREE.Object3D {
 }
 
 // ---------- karambit: modelo próprio, feito aqui (lâmina curva, cabo e anel) ----------
-let karambitParts: { blade: THREE.BufferGeometry; handle: THREE.BufferGeometry; ring: THREE.BufferGeometry } | undefined;
+let karambitParts: Record<"blade" | "edge" | "handle" | "guard" | "ring" | "rivet", THREE.BufferGeometry> | undefined;
 function karambitGeometry() {
   if (karambitParts) return karambitParts;
-  // Lâmina em gancho: arco externo e interno, ponta para baixo e para a frente.
-  const shape = new THREE.Shape();
-  shape.moveTo(0, 0);
-  shape.quadraticCurveTo(0.055, 0.03, 0.105, -0.035);
-  shape.quadraticCurveTo(0.112, -0.05, 0.1, -0.052);
-  shape.quadraticCurveTo(0.06, -0.005, 0.0, -0.018);
-  shape.lineTo(0, 0);
-  const blade = new THREE.ExtrudeGeometry(shape, { depth: 0.003, bevelEnabled: true, bevelThickness: 0.0012, bevelSize: 0.0012, bevelSegments: 1, curveSegments: 10 });
-  blade.translate(0, 0.009, -0.0015);
-  const handle = new THREE.BoxGeometry(0.095, 0.022, 0.014);
-  handle.translate(-0.05, 0, 0);
-  const ring = new THREE.TorusGeometry(0.016, 0.0045, 6, 14);
-  ring.translate(-0.112, -0.004, 0);
-  karambitParts = { blade, handle, ring };
+  const extrude = (shape: THREE.Shape, depth: number, bevel: number) => {
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 18 });
+    geometry.translate(0, 0, -depth / 2);
+    return geometry;
+  };
+  // Desenhada no plano XY, com a ponta em +X: 17 cm de lâmina em gancho, descendo na ponta.
+  const blade = new THREE.Shape();
+  blade.moveTo(0, 0.019);
+  blade.bezierCurveTo(0.075, 0.043, 0.148, 0.018, 0.17, -0.062);
+  blade.bezierCurveTo(0.128, -0.018, 0.07, -0.006, 0, -0.016);
+  blade.closePath();
+  // Fio polido: a faixa de baixo da lâmina, um pouco mais grossa para aparecer por cima dela.
+  const edge = new THREE.Shape();
+  edge.moveTo(0.004, -0.015);
+  edge.bezierCurveTo(0.07, -0.006, 0.128, -0.018, 0.169, -0.06);
+  edge.bezierCurveTo(0.133, -0.006, 0.072, 0.008, 0.004, -0.003);
+  edge.closePath();
+  // Cabo anatômico de 12 cm: é o que enche o punho fechado.
+  const handle = new THREE.Shape();
+  handle.moveTo(-0.004, 0.015);
+  handle.bezierCurveTo(-0.04, 0.019, -0.085, 0.015, -0.118, 0.008);
+  handle.lineTo(-0.118, -0.017);
+  handle.bezierCurveTo(-0.095, -0.009, -0.078, -0.019, -0.058, -0.012);
+  handle.bezierCurveTo(-0.04, -0.019, -0.022, -0.01, -0.004, -0.015);
+  handle.closePath();
+  const guard = new THREE.BoxGeometry(0.01, 0.046, 0.022);
+  const ring = new THREE.TorusGeometry(0.02, 0.0062, 10, 24);
+  ring.translate(-0.14, -0.006, 0);
+  const rivet = new THREE.CylinderGeometry(0.0045, 0.0045, 0.025, 10);
+  rivet.rotateX(Math.PI / 2);
+  karambitParts = { blade: extrude(blade, 0.004, 0.0016), edge: extrude(edge, 0.0062, 0.0007), handle: extrude(handle, 0.014, 0.0045), guard, ring, rivet };
   return karambitParts;
 }
-const steel = () => new THREE.MeshStandardMaterial({ color: "#c9cfdc", metalness: 0.92, roughness: 0.22 });
-const indigo = () => new THREE.MeshStandardMaterial({ color: "#3b3f8f", metalness: 0.55, roughness: 0.38 });
-const grip = () => new THREE.MeshStandardMaterial({ color: "#1c1f24", metalness: 0.1, roughness: 0.8 });
+const steel = () => new THREE.MeshStandardMaterial({ color: "#e8edf5", metalness: 0.9, roughness: 0.2 });
+const bluedSteel = () => new THREE.MeshStandardMaterial({ color: "#59617a", metalness: 0.85, roughness: 0.34 });
+const grip = () => new THREE.MeshStandardMaterial({ color: "#1c1f24", metalness: 0.1, roughness: 0.75 });
 
-/** Karambit montada apontando para -Z (gume para baixo), origem no cabo. */
+/** Karambit montada apontando para -Z (gume para baixo), origem no começo do cabo. */
 function buildKarambit(): THREE.Group {
   const parts = karambitGeometry();
   const group = new THREE.Group();
-  const blade = new THREE.Mesh(parts.blade, steel());
-  const spine = new THREE.Mesh(parts.blade, indigo()); spine.scale.set(1, 0.35, 1.25); spine.position.y = 0.006;
-  const handle = new THREE.Mesh(parts.handle, grip());
-  const ring = new THREE.Mesh(parts.ring, steel());
-  for (const mesh of [blade, spine, handle, ring]) { mesh.userData.sharedAsset = true; group.add(mesh); }
+  const dark = bluedSteel(), bright = steel(), rubber = grip();
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x = 0) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.x = x;
+    mesh.userData.sharedAsset = true;
+    if (environment) applyEnvironment(material as THREE.MeshStandardMaterial);
+    group.add(mesh);
+  };
+  add(parts.blade, dark);
+  add(parts.edge, bright);
+  add(parts.handle, rubber);
+  add(parts.guard, dark);
+  add(parts.ring, dark);
+  for (const x of [-0.03, -0.092]) add(parts.rivet, bright, x);
   // O desenho foi feito no plano XY com a ponta em +X: gira para a ponta ir a -Z.
   group.rotation.y = Math.PI / 2;
   const holder = new THREE.Group(); holder.add(group);
@@ -310,7 +346,8 @@ export function buildViewModel(id: FpsWeaponId, skin: FpsAkSkin = "classica", te
   group.position.set(ANCHOR.x, ANCHOR.y, ANCHOR.z);
   const weapon = new THREE.Group();
   weapon.position.set(...setup.offset);
-  weapon.rotation.y = setup.yaw;
+  weapon.rotation.set(setup.pitch ?? 0, setup.yaw, setup.roll ?? 0, "YXZ");
+  weapon.updateMatrix();
   group.add(weapon);
 
   let flash: THREE.Mesh | undefined;
@@ -339,26 +376,32 @@ export function buildViewModel(id: FpsWeaponId, skin: FpsAkSkin = "classica", te
   // As duas mãos seguram a arma, e cada uma de um jeito. A do cabo é a mão fechada avulsa:
   // fica no canto da tela, quase sempre meio fora de quadro, e já encaixava bem. A de apoio
   // é o braço inteiro, com esqueleto — é a que o jogador vê de verdade, segurando por baixo
-  // do guarda-mão. Tudo é filho da arma, para acompanhar o coice e a engatilhada junto; só o
-  // ombro é posto onde o corpo de quem segura estaria.
-  loadGlb(HANDS_URL).then((hands) => {
-    weapon.add(placeHand(hands, setup.right));
-  }).catch((error) => console.warn("Modelo da mão indisponível.", error));
+  // do guarda-mão. Na faca o braço inteiro é o direito. Tudo é filho da arma, para
+  // acompanhar o coice e a engatilhada junto; só o ombro é posto onde o corpo estaria.
+  if (!setup.fullArm) {
+    loadGlb(HANDS_URL).then((hands) => {
+      weapon.add(placeHand(hands, setup.right));
+    }).catch((error) => console.warn("Modelo da mão indisponível.", error));
+  }
 
   let arms: ArmRig | undefined;
-  const leftTarget = setup.left && handTarget(setup.left, true);
+  const side: ArmSide = setup.fullArm ? "right" : "left";
+  const armGrip = setup.fullArm ? setup.right : setup.left;
+  const armTarget = armGrip && handTarget(armGrip, !setup.fullArm);
   /** Reposiciona a mão de apoio: é o que a bomba da escopeta move. */
-  const pulled = { ...leftTarget, at: new THREE.Vector3() } as HandTarget;
+  const pulled = { ...armTarget, at: new THREE.Vector3() } as HandTarget;
   const placeHands = (pull?: THREE.Vector3) => {
-    if (!arms || !leftTarget) return;
-    if (!pull) { arms.reach("left", leftTarget); return; }
-    pulled.at.copy(leftTarget.at).add(pull);
-    arms.place("left", pulled);
+    if (!arms || !armTarget) return;
+    if (!pull) { arms.reach(side, armTarget); return; }
+    pulled.at.copy(armTarget.at).add(pull);
+    arms.place(side, pulled);
   };
-  if (leftTarget) {
+  if (armTarget) {
     loadArms().then((asset) => {
-      arms = instantiateArms(asset, team, ARM_SCALE, ["left"]);
+      arms = instantiateArms(asset, team, ARM_SCALE, [side]);
       arms.root.position.copy(CHEST).applyMatrix4(new THREE.Matrix4().copy(weapon.matrix).invert());
+      // O corpo não gira junto com a arma inclinada: desfaz o giro dela.
+      arms.root.quaternion.copy(weapon.quaternion).invert();
       weapon.add(arms.root);
       placeHands();
     }).catch((error) => console.warn("Modelo do braço indisponível.", error));

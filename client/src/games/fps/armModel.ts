@@ -112,6 +112,8 @@ type Chain = {
 };
 
 const SLEEVE: Record<FpsTeam, string> = { ct: "#5d6a7d", tr: "#6b5a3c" };
+/** Luva escura por cima da pele, igual à da mão do cabo: as duas mãos têm de combinar. */
+const GLOVE = "#4a433c";
 
 /**
  * Cópia dos braços com materiais próprios (a manga ganha a cor do time), pronta para posar.
@@ -139,6 +141,7 @@ export function instantiateArms(asset: ArmsAsset, team: FpsTeam, scale = 1, side
     if (!material) {
       material = source.clone();
       if (source.userData.clothes) material.color.set(SLEEVE[team]);
+      else { material.map = null; material.color.set(GLOVE); material.roughness = 0.78; }
       copies.set(source, material);
     }
     child.material = material;
@@ -187,6 +190,8 @@ export function instantiateArms(asset: ArmsAsset, team: FpsTeam, scale = 1, side
   const from = new THREE.Vector3(), jointAt = new THREE.Vector3(), wanted = new THREE.Vector3();
   const handTurn = new THREE.Quaternion(), frame = new THREE.Matrix4(), rest = new THREE.Matrix4();
   const step = new THREE.Vector3(), missing = new THREE.Vector3();
+  const gripPoint = new THREE.Vector3(), gripAlong = new THREE.Vector3(), gripPalm = new THREE.Vector3();
+  const spaceTurn = new THREE.Quaternion();
 
   /** Gira `joint` para que `child` aponte ao ponto `goal` (tudo no mundo). */
   const aim = (joint: THREE.Bone, child: THREE.Object3D, goal: THREE.Vector3) => {
@@ -228,15 +233,28 @@ export function instantiateArms(asset: ArmsAsset, team: FpsTeam, scale = 1, side
     },
     place(side, target) {
       const chain = chains[side];
-      root.updateMatrixWorld(true);
+      // O alvo vem no espaço de quem segura os braços (a arma), e a conta toda é feita no
+      // mundo. Sem converter, o braço só encaixa com a arma na origem: em jogo ela está presa
+      // à câmera, e a mão ia parar longe dela, num lugar diferente conforme o lado para onde
+      // o jogador olhava ao nascer.
+      root.updateWorldMatrix(true, true);
+      gripPoint.copy(target.at);
+      gripAlong.copy(target.along);
+      gripPalm.copy(target.palm);
+      if (root.parent) {
+        gripPoint.applyMatrix4(root.parent.matrixWorld);
+        root.parent.getWorldQuaternion(spaceTurn);
+        gripAlong.applyQuaternion(spaceTurn);
+        gripPalm.applyQuaternion(spaceTurn);
+      }
       shoulderAt.setFromMatrixPosition(chain.upper.matrixWorld);
 
       // Onde a mão tem de ficar: a rotação que leva os eixos do punho aos do agarre, e a
       // posição que põe o vão exatamente no ponto agarrado.
-      frame.copy(basis(target.along, target.palm));
+      frame.copy(basis(gripAlong, gripPalm));
       rest.copy(basis(chain.along, chain.palm)).transpose();
       handTurn.setFromRotationMatrix(frame.multiply(rest));
-      handAt.copy(chain.channel).applyQuaternion(handTurn).negate().add(target.at);
+      handAt.copy(chain.channel).applyQuaternion(handTurn).negate().add(gripPoint);
 
       // Triângulo ombro-cotovelo-mão: o cotovelo é o terceiro vértice, do lado do `POLE`.
       axis.copy(handAt).sub(shoulderAt);

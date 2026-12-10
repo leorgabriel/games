@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { initialBody, stepBody, type FpsBody, type FpsInput } from "../movement.js";
-import { miranteMap } from "./mirante.js";
+import { fpsMaps } from "../map.js";
 
 const idle: FpsInput = { forward: 0, right: 0, yaw: 0, jump: false, crouch: false, walk: false };
 
@@ -14,6 +14,8 @@ function walkTo(start: FpsBody, target: { x: number; y?: number; z: number }, se
   }
   return null;
 }
+
+const miranteMap = fpsMaps.mirante;
 
 describe("mapa Mirante", () => {
   it("tem pontos de surgimento dos dois times, com piso sob os pés", () => {

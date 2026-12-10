@@ -52,12 +52,14 @@ for name in z.namelist():
 
 const CT_MAP = (name) => ref("ct/Maps/Maps", `${name}_Diffuse.png`);
 
-// Pose de quem segura o fuzil na altura do peito. Direções no espaço do modelo original
-// (olhando para +Z, esquerda do personagem em +X), aplicadas osso a osso, do ombro para a mão.
-// A mão esquerda vai à frente e para o centro (guarda-mão); a direita fica no peito (punho).
+// Pose de quem segura o fuzil na altura do peito, igual para os dois times. Em vez de
+// direções para cada osso — que davam um resultado diferente em cada esqueleto —, cada mão
+// tem o lugar onde o pulso fica (metros, no espaço do jogo: olhando para -Z, direita em +X),
+// para onde apontam os dedos e para onde olha a palma. Ombro e cotovelo saem do triângulo.
+// A direita fica no cabo e a esquerda por baixo do guarda-mão (ver AVATAR_GRIP no jogo).
 const POSE = {
-  rightUpper: [-0.3, -0.88, 0.25], rightFore: [0.45, 0.1, 0.88],
-  leftUpper: [0.05, -0.5, 0.86], leftFore: [-0.62, 0.12, 0.78],
+  right: { wrist: [0.09, 1.33, -0.04], fingers: [-0.15, -0.1, -1], palm: [-1, 0, 0], elbow: [0.6, -1, 0.35], curl: [62, 80, 60] },
+  left: { wrist: [-0.005, 1.285, -0.315], fingers: [0.6, 0.05, -0.8], palm: [0, 1, 0], elbow: [-0.6, -1, 0.1], curl: [58, 75, 50] },
 };
 
 /**
@@ -85,8 +87,7 @@ const CHARACTERS = [
     id: "ct", team: "ct",
     source: () => ref("ct/Tactical_Soldier_02.Fbx(1).fbx"),
     skip: /^CC_Base_(Tongue|TearLine|EyeOcclusion|Teeth|Eye)$/,
-    // O antebraço do Character Creator pesa diferente: sobe um pouco para as mãos irem ao peito.
-    pose: { rightFore: [0.45, 0.32, 0.83], leftFore: [-0.6, 0.35, 0.72] },
+    finger: (side, name, joint) => `CC_Base_${side[0].toUpperCase()}_${name === "Middle" ? "Mid" : name}${joint}`,
     bones: { rightUpper: "CC_Base_R_Upperarm", rightFore: "CC_Base_R_Forearm", rightHand: "CC_Base_R_Hand", leftUpper: "CC_Base_L_Upperarm", leftFore: "CC_Base_L_Forearm", leftHand: "CC_Base_L_Hand" },
     // material no arquivo -> textura e lado
     textures: {
@@ -104,6 +105,7 @@ const CHARACTERS = [
     source: () => { const dir = unzipTerror(); return path.join(dir, "Model/Militry.fbx"); },
     textureDir: () => path.join(work, "terror/Male Military Soldier/Textures"),
     skip: /^$/,
+    finger: (side, name, joint) => `mixamorig${side === "right" ? "Right" : "Left"}Hand${name}${joint}`,
     bones: { rightUpper: "mixamorigRightArm", rightFore: "mixamorigRightForeArm", rightHand: "mixamorigRightHand", leftUpper: "mixamorigLeftArm", leftFore: "mixamorigLeftForeArm", leftHand: "mixamorigLeftHand" },
     textures: { "*": { file: () => path.join(work, "terror/Male Military Soldier/Textures/Character_Diffuse.png"), size: 1024 } },
     clothes: ["*"],
@@ -118,18 +120,25 @@ try {
     scene.updateMatrixWorld(true);
     const bone = (name) => { let found; scene.traverse((o) => { if (!found && o.isBone && o.name === name) found = o; }); if (!found) throw new Error(`osso ausente: ${name}`); return found; };
 
-    // ---------- pose ----------
-    const child = (b) => b.children.find((c) => c.isBone);
-    const aim = (name, direction) => {
-      const b = bone(name), next = child(b);
-      b.updateMatrixWorld(true);
-      const from = new THREE.Vector3().setFromMatrixPosition(next.matrixWorld).sub(new THREE.Vector3().setFromMatrixPosition(b.matrixWorld)).normalize();
-      const to = new THREE.Vector3(...direction).normalize();
-      const turn = new THREE.Quaternion().setFromUnitVectors(from, to);
+    const at = (name) => new THREE.Vector3().setFromMatrixPosition(bone(name).matrixWorld);
+    /** Gira o osso em torno da própria origem, com o giro medido no mundo. */
+    const rotateWorld = (name, turn) => {
+      const b = bone(name);
       const world = b.getWorldQuaternion(new THREE.Quaternion());
       const parent = b.parent.getWorldQuaternion(new THREE.Quaternion());
       b.quaternion.copy(parent.invert().multiply(turn).multiply(world));
       b.updateMatrixWorld(true);
+    };
+    /** Gira `name` para que o osso `next` caia na direção do ponto `goal`. */
+    const aim = (name, next, goal) => {
+      const origin = at(name);
+      rotateWorld(name, new THREE.Quaternion().setFromUnitVectors(at(next).sub(origin).normalize(), goal.clone().sub(origin).normalize()));
+    };
+    /** Base ortonormal com `primary` no eixo Y e `secondary` puxando o X. */
+    const basis = (primary, secondary) => {
+      const y = primary.clone().normalize();
+      const x = secondary.clone().addScaledVector(y, -secondary.dot(y)).normalize();
+      return new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y));
     };
     // ---------- malha e esqueleto, antes de posar ----------
     // A pele é gravada como o arquivo a trouxe, em repouso, e a pose vai para os ossos. Por
@@ -163,7 +172,62 @@ try {
       restVertices.set(mesh, baked);
     }
 
-    for (const key of ["rightUpper", "rightFore", "leftUpper", "leftFore"]) aim(character.bones[key], character.pose?.[key] ?? POSE[key]);
+    // ---------- pose ----------
+    // A caixa em repouso diz quanto vale um metro neste arquivo.
+    const restBox = new THREE.Box3();
+    const point = new THREE.Vector3();
+    for (const baked of restVertices.values()) for (let i = 0; i < baked.length; i += 3) restBox.expandByPoint(point.set(baked[i], baked[i + 1], baked[i + 2]));
+    const unit = (restBox.max.y - restBox.min.y) / HEIGHT;
+    const middle = restBox.getCenter(new THREE.Vector3());
+    // O arquivo olha para +Z e o jogo para -Z.
+    const direction = ([x, y, z]) => new THREE.Vector3(-x, y, -z).normalize();
+    const position = ([x, y, z]) => new THREE.Vector3(middle.x - x * unit, restBox.min.y + y * unit, middle.z - z * unit);
+
+    for (const side of ["right", "left"]) {
+      const pose = POSE[side];
+      const upper = character.bones[`${side}Upper`], fore = character.bones[`${side}Fore`], hand = character.bones[`${side}Hand`];
+      const finger = (name, joint) => character.finger(side, name, joint);
+      // Eixos da mão em repouso (pose T, palma para baixo), guardados no espaço do osso.
+      const wrist = at(hand);
+      const ahead = at(finger("Middle", 1)).sub(wrist).normalize();
+      const knuckles = at(finger("Pinky", 1)).sub(at(finger("Index", 1))).normalize();
+      const palm = new THREE.Vector3().crossVectors(knuckles, ahead).normalize();
+      if (palm.y > 0) palm.negate();
+      const fromWorld = bone(hand).getWorldQuaternion(new THREE.Quaternion()).invert();
+      const localAhead = ahead.clone().applyQuaternion(fromWorld), localPalm = palm.clone().applyQuaternion(fromWorld);
+
+      // Triângulo ombro-cotovelo-pulso.
+      const shoulder = at(upper);
+      const a = shoulder.distanceTo(at(fore)), b = at(fore).distanceTo(at(hand));
+      const goal = position(pose.wrist);
+      const axis = goal.clone().sub(shoulder);
+      const distance = Math.min(axis.length(), a + b);
+      if (axis.length() > a + b) console.warn(`  ${character.id}: mão ${side} fica ${((axis.length() - a - b) / unit * 100).toFixed(1)} cm aquém`);
+      axis.normalize();
+      const along = (distance * distance + a * a - b * b) / (2 * distance);
+      const pole = direction(pose.elbow);
+      pole.addScaledVector(axis, -pole.dot(axis)).normalize();
+      const elbow = shoulder.clone().addScaledVector(axis, along).addScaledVector(pole, Math.sqrt(Math.max(0, a * a - along * along)));
+      aim(upper, fore, elbow);
+      aim(fore, hand, goal);
+
+      // A mão vira para o agarre.
+      const turned = bone(hand).getWorldQuaternion(new THREE.Quaternion());
+      const wanted = basis(direction(pose.fingers), direction(pose.palm));
+      const current = basis(localAhead.clone().applyQuaternion(turned), localPalm.clone().applyQuaternion(turned));
+      rotateWorld(hand, new THREE.Quaternion().setFromRotationMatrix(wanted.multiply(current.transpose())));
+
+      // Dedos fechados em volta da arma: cada junta dobra um tanto na direção da palma.
+      const now = bone(hand).getWorldQuaternion(new THREE.Quaternion());
+      const hinge = new THREE.Vector3().crossVectors(localAhead.clone().applyQuaternion(now), localPalm.clone().applyQuaternion(now)).normalize();
+      const bend = (name, degrees) => rotateWorld(name, new THREE.Quaternion().setFromAxisAngle(hinge, THREE.MathUtils.degToRad(degrees)));
+      for (const name of ["Index", "Middle", "Ring", "Pinky"]) {
+        // Da ponta para a base: o eixo foi medido com a mão aberta e vale para todas.
+        for (let joint = 3; joint >= 1; joint--) bend(finger(name, joint), pose.curl[joint - 1]);
+      }
+      bend(finger("Thumb", 2), 35);
+      bend(finger("Thumb", 3), 40);
+    }
     scene.updateMatrixWorld(true);
 
     // ---------- juntas que o jogo move ----------

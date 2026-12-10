@@ -56,8 +56,11 @@ with tarfile.open(tar) as t:
 
 /** Quanto cada junta do dedo se dobra, da base para a ponta, em graus a partir do eixo da mão. */
 const CURL = (process.env.FPS_CURL ?? "62,150,205").split(",").map(Number);
-/** O polegar fecha por cima dos dedos, menos e para o lado. */
-const THUMB = [48, 95, 120];
+/**
+ * O polegar fecha por cima dos dedos. Cada junta, da base para a ponta, em partes de
+ * [para a frente da mão, para o lado da palma, para o lado do dedinho].
+ */
+const THUMB = [[0.7, 0.65, 0.05], [0.7, 0.4, 0.6], [0.25, 0.1, 0.95]];
 
 try {
   const files = unpack();
@@ -107,7 +110,8 @@ try {
     for (const finger of ["Index", "Middle", "Ring", "Pinky"]) {
       CURL.forEach((degrees, joint) => aim(`${side}Hand${finger}${joint + 1}`, turn(degrees)));
     }
-    THUMB.forEach((degrees, joint) => aim(`${side}HandThumb${joint + 1}`, turn(degrees).addScaledVector(channel, -0.55).normalize()));
+    THUMB.forEach(([ahead, inward, across], joint) => aim(`${side}HandThumb${joint + 1}`,
+      forward.clone().multiplyScalar(ahead).addScaledVector(palm, inward).addScaledVector(channel, across).normalize()));
   }
   scene.updateMatrixWorld(true);
 

@@ -132,6 +132,7 @@ async function buildMap(id: FpsMapId): Promise<THREE.Object3D> {
       const material = child.material as THREE.MeshStandardMaterial;
       if (color) material.color.set(color); else if (child.name.startsWith("accent")) material.color.lerp(new THREE.Color("#8d8577"), .45);
     });
+    gltf.scene.scale.set(map.modelScale ?? 1, 1, map.modelScale ?? 1);
     group.add(gltf.scene);
   } else {
     const geometry = new THREE.BoxGeometry(1, 1, 1);

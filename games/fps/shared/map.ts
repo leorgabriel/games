@@ -29,6 +29,8 @@ export type FpsMap = {
   waypoints: FpsWaypoint[];
   /** GLB com o visual do mapa. Quando existe, o cliente desenha o modelo e não as caixas. */
   model?: string;
+  /** Quanto o modelo encolhe na horizontal, para acompanhar a colisão (ver `compact`). */
+  modelScale?: number;
 };
 
 const box = (x: number, z: number, width: number, depth: number, height: number, material: FpsBox["material"], y = 0): FpsBox => ({ x, y, z, width, depth, height, material });
@@ -45,7 +47,7 @@ const stairs = (x: number, z: number, depth: number, material: FpsBox["material"
  * são caixas empilhadas com degrau menor que FPS_PHYSICS.stepSize, e as plataformas a
  * 1,35 m só são alcançáveis por elas ou pulando nos engradados.
  */
-export const dunaMap: FpsMap = {
+const dunaPlan: FpsMap = {
   id: "duna",
   name: "Duna",
   halfSize: 45,
@@ -113,7 +115,7 @@ export const dunaMap: FpsMap = {
   // base TR, oeste, pátio B (com desvio ao canto sudoeste), mid pela passagem estreita,
   // contorno a leste até a base CT e volta pelo leste e pelo sul. Pontos repetidos são o retorno.
   waypoints: [
-    { x: -34, z: 39 }, { x: -41, z: 39 }, { x: -41, z: 30 }, { x: -38, z: 8 }, { x: -37, z: -3.5 }, { x: -24, z: -3.5 },
+    { x: -34, z: 39 }, { x: -41, z: 39 }, { x: -41, z: 30 }, { x: -38, z: 8 }, { x: -37, z: -4.1 }, { x: -24, z: -4.1 },
     { x: -19, z: -12 }, { x: -19, z: -24 }, { x: -30, z: -31 }, { x: -41, z: -30 }, { x: -30, z: -31 }, { x: -12, z: -30 },
     { x: -5, z: -31 }, { x: -4, z: -24 }, { x: 0, z: -8 }, { x: 3.5, z: -3 }, { x: 3.5, z: 3 }, { x: 0, z: 8 },
     { x: 4, z: 24 }, { x: 4, z: 31 }, { x: 14, z: 31 }, { x: 14, z: 4 }, { x: 27, z: 4 }, { x: 40, z: -2 },
@@ -139,7 +141,7 @@ const arch = (x: number, z: number, width: number, depth: number, along: "x" | "
  * atalhos: um para A (leste) e outro para B (oeste).
  * Tudo em caixas alinhadas aos eixos; degraus menores que FPS_PHYSICS.stepSize.
  */
-export const vilaMap: FpsMap = {
+const vilaPlan: FpsMap = {
   id: "vila",
   name: "Vila",
   halfSize: 48,
@@ -203,14 +205,36 @@ export const vilaMap: FpsMap = {
   ],
   // Um circuito fechado: base TR, longo, A, base CT, B, túnel, meio e atalho de A de volta ao longo.
   waypoints: [
-    { x: 0, z: 40 }, { x: 40.5, z: 40 }, { x: 40.5, z: 14 }, { x: 40.5, z: -8 }, { x: 25, z: -16 },
+    { x: 0, z: 41.4 }, { x: 40.5, z: 41.4 }, { x: 40.5, z: 14 }, { x: 40.5, z: -8 }, { x: 25, z: -16 },
     { x: 22, z: -36 }, { x: 0, z: -40 }, { x: -22, z: -38 }, { x: -36, z: -30 }, { x: -40, z: -6 },
     { x: -40, z: 38 }, { x: -12, z: 40 }, { x: 0, z: 28 }, { x: 0, z: 4 }, { x: 0, z: -14 },
-    { x: 12, z: -15 }, { x: 25, z: -16 }, { x: 40.5, z: -8 }, { x: 40.5, z: 14 }, { x: 40.5, z: 40 },
+    { x: 12, z: -15 }, { x: 25, z: -16 }, { x: 40.5, z: -8 }, { x: 40.5, z: 14 }, { x: 40.5, z: 41.4 },
   ],
 };
 
-export const fpsMaps: Record<FpsMapId, FpsMap> = { duna: dunaMap, vila: vilaMap, mirante: miranteMap };
+/**
+ * Encolhe a planta na horizontal, para partidas pequenas (2x2) se encontrarem logo. As
+ * alturas ficam como estão: paredes, degraus e caixotes continuam do tamanho de gente.
+ */
+function compact(map: FpsMap, factor: number): FpsMap {
+  const flat = <T extends { x: number; z: number }>(item: T): T => ({ ...item, x: item.x * factor, z: item.z * factor });
+  return {
+    ...map,
+    halfSize: map.halfSize * factor,
+    boxes: map.boxes.map((item) => ({ ...flat(item), width: item.width * factor, depth: item.depth * factor })),
+    spawns: map.spawns.map(flat),
+    waypoints: map.waypoints.map(flat),
+    ...(map.model ? { modelScale: factor } : {}),
+  };
+}
+
+export const dunaMap: FpsMap = compact(dunaPlan, 0.65);
+export const vilaMap: FpsMap = compact(vilaPlan, 0.65);
+
+/** No mapa encolhido um ponto da rota ficava atrás de um caixote: recua 60 cm dele. */
+const mirantePlan: FpsMap = { ...miranteMap, waypoints: miranteMap.waypoints.map((point, index) => (index === 11 ? { ...point, z: point.z - 0.6 } : point)) };
+
+export const fpsMaps: Record<FpsMapId, FpsMap> = { duna: dunaMap, vila: vilaMap, mirante: compact(mirantePlan, 0.75) };
 export const FPS_MAP_IDS = Object.keys(fpsMaps) as FpsMapId[];
 export const fpsMap = (id: unknown): FpsMap => fpsMaps[id as FpsMapId] ?? dunaMap;
 

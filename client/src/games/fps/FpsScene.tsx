@@ -12,6 +12,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { ACTION_TIMING, buildAvatarWeapon, buildViewModel, preloadWeapons, setWeaponEnvironment, type AvatarWeapon, type ViewModel } from "./weaponModels";
 import { instantiateCharacter, loadCharacter, poseCharacter, preloadCharacters, STRIDE_PER_METER, TEAM_COLOR, type CharacterRig } from "./characterModel";
 import { FpsAudio } from "./FpsAudio";
+import { mapSurface, type MapSurface, type MapSurfaceName } from "./mapTextures";
 import { lockPointer } from "./pointerLock";
 import { qualityPreset, radiansPerCount, type FpsSettings } from "./fpsSettings";
 
@@ -37,84 +38,6 @@ type Props = {
   /** `scale`: fração da resolução nativa em uso pela resolução dinâmica (1 = cheia). */
   onCombat: (snapshot: FpsSnapshot) => void; onFps: (fps: number, scale: number) => void; onChatOpen: () => void;
   onScope: (level: number) => void;
-};
-
-function surface(base: string, fleck: string): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas"); canvas.width = canvas.height = 128;
-  const ctx = canvas.getContext("2d")!; ctx.fillStyle = base; ctx.fillRect(0, 0, 128, 128);
-  let seed = 23017;
-  for (let i = 0; i < 650; i++) {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const x = seed % 128; seed = (seed * 1664525 + 1013904223) >>> 0;
-    const y = seed % 128; ctx.globalAlpha = .025 + (seed % 7) / 100; ctx.fillStyle = fleck; ctx.fillRect(x, y, 1, 1);
-  }
-  ctx.globalAlpha = 1;
-  const texture = new THREE.CanvasTexture(canvas); texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 2; return texture;
-}
-
-type Paint = (ctx: CanvasRenderingContext2D, size: number, random: () => number) => void;
-/** Textura procedural repetível, semeada para sair igual em toda máquina. */
-function painted(size: number, paint: Paint, seed = 911): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas"); canvas.width = canvas.height = size;
-  let state = seed;
-  const random = () => { state = (state * 1664525 + 1013904223) >>> 0; return state / 0x1_0000_0000; };
-  paint(canvas.getContext("2d")!, size, random);
-  const texture = new THREE.CanvasTexture(canvas); texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4; return texture;
-}
-const grain = (ctx: CanvasRenderingContext2D, size: number, random: () => number, colors: string[], count: number, alpha: number) => {
-  for (let i = 0; i < count; i++) { ctx.globalAlpha = alpha * (0.4 + random()); ctx.fillStyle = colors[i % colors.length]; ctx.fillRect(random() * size, random() * size, 1 + random() * 2, 1 + random() * 2); }
-  ctx.globalAlpha = 1;
-};
-/** Blocos de arenito assentados em fiadas desencontradas (2 m x 2 m por repetição). */
-const sandstonePaint: Paint = (ctx, size, random) => {
-  ctx.fillStyle = "#b99a6c"; ctx.fillRect(0, 0, size, size);
-  const rows = 5, rowH = size / rows;
-  for (let row = 0; row < rows; row++) {
-    const blocks = 3, blockW = size / blocks, shift = row % 2 ? blockW / 2 : 0;
-    for (let b = -1; b < blocks; b++) {
-      const x = b * blockW + shift, y = row * rowH;
-      const light = 0.88 + random() * 0.22;
-      ctx.fillStyle = `rgb(${Math.round(205 * light)},${Math.round(174 * light)},${Math.round(124 * light)})`;
-      ctx.fillRect(x + 2, y + 2, blockW - 4, rowH - 4);
-      ctx.fillStyle = "rgba(255,240,205,.18)"; ctx.fillRect(x + 2, y + 2, blockW - 4, 3);
-      ctx.fillStyle = "rgba(90,60,30,.18)"; ctx.fillRect(x + 2, y + rowH - 6, blockW - 4, 4);
-    }
-  }
-  grain(ctx, size, random, ["#f6e2b8", "#7d6142", "#d9bb8a"], 2600, 0.12);
-};
-/** Reboco gasto: base clara, manchas e partes descascadas mostrando o tijolo. */
-const plasterPaint: Paint = (ctx, size, random) => {
-  ctx.fillStyle = "#d8c3a0"; ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 40; i++) {
-    ctx.globalAlpha = 0.05 + random() * 0.08; ctx.fillStyle = random() > 0.5 ? "#a98b62" : "#efe0c2";
-    ctx.beginPath(); ctx.ellipse(random() * size, random() * size, 8 + random() * 40, 6 + random() * 26, random() * 3, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  for (let i = 0; i < 5; i++) {
-    const x = random() * size, y = random() * size, w = 18 + random() * 30, h = 10 + random() * 16;
-    ctx.fillStyle = "#a9805a"; ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = "rgba(80,55,35,.35)"; ctx.strokeRect(x + .5, y + .5, w, h);
-  }
-  // Barra mais escura perto do chão (a textura repete a cada 4 m; a base fica embaixo).
-  const fade = ctx.createLinearGradient(0, size * 0.78, 0, size); fade.addColorStop(0, "rgba(120,90,60,0)"); fade.addColorStop(1, "rgba(120,90,60,.35)");
-  ctx.fillStyle = fade; ctx.fillRect(0, size * 0.78, size, size * 0.22);
-  grain(ctx, size, random, ["#fff3dc", "#8c7050"], 2200, 0.1);
-};
-/** Tábuas pintadas de verde-azulado, tinta descascada e ferragens escuras. */
-const doorPaint: Paint = (ctx, size, random) => {
-  const planks = 6, w = size / planks;
-  for (let i = 0; i < planks; i++) {
-    const shade = 0.85 + random() * 0.2;
-    ctx.fillStyle = `rgb(${Math.round(52 * shade)},${Math.round(112 * shade)},${Math.round(110 * shade)})`;
-    ctx.fillRect(i * w, 0, w - 2, size);
-    ctx.fillStyle = "#3b2a1c"; ctx.fillRect(i * w + w - 2, 0, 2, size);
-    for (let k = 0; k < 6; k++) { ctx.fillStyle = "#8a6440"; ctx.fillRect(i * w + random() * w * 0.7, random() * size, 3 + random() * 10, 2 + random() * 16); }
-  }
-  ctx.fillStyle = "#2a2622";
-  for (const y of [size * 0.18, size * 0.78]) ctx.fillRect(0, y, size, 7);
-  grain(ctx, size, random, ["#a7d0c6", "#22312e"], 1500, 0.12);
 };
 
 /**
@@ -198,31 +121,31 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
     scene.add(new THREE.HemisphereLight("#e6eefb", "#9d7a52", 2));
     const sun = new THREE.DirectionalLight("#ffe9c2", 2.3); sun.position.set(-25, 40, -15); scene.add(sun);
 
-    const groundTexture = surface("#b08f66", "#f1d8a7"); groundTexture.repeat.set(extent / 4, extent / 4);
-    const mapMaterial = (map: THREE.Texture, roughness: number): THREE.Material => preset.pbrMap
-      ? new THREE.MeshStandardMaterial({ map, roughness })
+    // Nos perfis leves a textura vai sem relevo, que é uma leitura a mais por pixel.
+    const anisotropy = Math.min(preset.pbrMap ? 8 : 4, renderer.capabilities.getMaxAnisotropy());
+    const mapMaterial = (look: MapSurface, map = look.map, bump = look.bump): THREE.Material => preset.pbrMap
+      ? new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: look.bumpScale, roughness: look.roughness })
       : new THREE.MeshLambertMaterial({ map });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(extent, extent), mapMaterial(groundTexture, 1));
+    const surfaces = new Map<MapSurfaceName, MapSurface>();
+    const surfaceFor = (name: MapSurfaceName): MapSurface => {
+      let look = surfaces.get(name);
+      if (!look) { look = mapSurface(name, anisotropy); surfaces.set(name, look); }
+      return look;
+    };
+
+    const groundLook = surfaceFor("ground");
+    for (const texture of [groundLook.map, groundLook.bump]) texture.repeat.set(extent / groundLook.tile, extent / groundLook.tile);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(extent, extent), mapMaterial(groundLook));
     ground.rotation.x = -Math.PI / 2; ground.position.y = -.025; scene.add(ground);
 
-    // Cada material: textura e tamanho da repetição em metros.
-    const surfaces: Record<Exclude<FpsBox["material"], "clip">, [THREE.Texture, number, number]> = {
-      sand: [surface("#c0a277", "#f9e2b5"), 3, .96],
-      stone: [surface("#8d8274", "#d4bd9d"), 3, .95],
-      clay: [surface("#ac7b58", "#e6ac80"), 3, .96],
-      wood: [surface("#7d5c45", "#d5ab76"), 1.5, .88],
-      sandstone: [painted(256, sandstonePaint, 411), 2.5, .95],
-      plaster: [painted(256, plasterPaint, 733), 4, .97],
-      door: [painted(128, doorPaint, 97), 2.2, .85],
-    };
     const mapGeometries: THREE.BufferGeometry[] = [];
     const mapMaterials: THREE.Material[] = [];
     // Mapa com modelo próprio: desenha a malha original; as caixas (só colisão) ficam de fora.
-    for (const name of MAP.model ? [] : Object.keys(surfaces) as (keyof typeof surfaces)[]) {
-      const boxes = MAP.boxes.filter((item) => item.material === name);
-      if (!boxes.length) continue;
-      const [texture, tile, roughness] = surfaces[name];
-      const geometry = mergedBoxes(boxes, tile); const material = mapMaterial(texture, roughness);
+    for (const name of MAP.model ? [] : [...new Set(MAP.boxes.map((item) => item.material))]) {
+      if (name === "clip") continue;
+      const look = surfaceFor(name);
+      const geometry = mergedBoxes(MAP.boxes.filter((item) => item.material === name), look.tile);
+      const material = mapMaterial(look);
       mapGeometries.push(geometry); mapMaterials.push(material);
       scene.add(new THREE.Mesh(geometry, material));
     }
@@ -231,32 +154,46 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
     let mapDisposed = false;
     if (MAP.model) {
       // O GLB vem com UV em metros e uma malha por tipo de superfície (nome do nó).
-      const look: Record<string, [THREE.Texture, number, number] | undefined> = {
-        floor: surfaces.sand, wall: surfaces.plaster, prop: surfaces.wood, wood: surfaces.wood, trunk: [surfaces.wood[0], 0.8, .9],
+      const looks: Record<string, MapSurfaceName | undefined> = {
+        floor: "sand", wall: "plaster", prop: "wood", wood: "wood", trunk: "wood",
       };
       new GLTFLoader().loadAsync(MAP.model).then((gltf) => {
         if (mapDisposed) return;
         gltf.scene.traverse((object) => {
           if (!(object instanceof THREE.Mesh)) return;
           const source = object.material as THREE.MeshStandardMaterial;
-          const surfaceLook = look[object.name];
+          const surfaceName = looks[object.name];
           let material: THREE.Material;
-          if (surfaceLook) {
-            const texture = surfaceLook[0].clone(); texture.repeat.set(1 / surfaceLook[1], 1 / surfaceLook[1]); texture.needsUpdate = true;
-            modelTextures.push(texture);
-            material = mapMaterial(texture, surfaceLook[2]);
+          if (surfaceName) {
+            const look = surfaceFor(surfaceName);
+            const tile = object.name === "trunk" ? 0.8 : look.tile;
+            const [map, bump] = [look.map, look.bump].map((source) => {
+              const copy = source.clone(); copy.repeat.set(1 / tile, 1 / tile); copy.needsUpdate = true;
+              modelTextures.push(copy);
+              return copy;
+            });
+            material = mapMaterial(look, map, bump);
             if (object.name === "trunk") (material as THREE.MeshLambertMaterial).color.set("#8a6a52");
           } else {
-            // Folhagem, postes e detalhes pintados: cor lisa do arquivo (os pintados, mais sóbrios).
+            // Folhagem, postes e detalhes pintados: cor do arquivo. Os pintados são blocos
+            // grandes: ficam mais sóbrios e ganham a textura de pedra, tingida pela cor.
             const color = source.color.clone();
-            if (object.name.startsWith("accent")) color.lerp(new THREE.Color("#8d8577"), .45);
+            const painted = object.name.startsWith("accent");
+            let texture: THREE.Texture | null = null;
+            if (painted) {
+              color.lerp(new THREE.Color("#b9ab92"), .75);
+              const look = surfaceFor("sandstone");
+              texture = look.map.clone(); texture.repeat.set(1 / look.tile, 1 / look.tile); texture.needsUpdate = true;
+              modelTextures.push(texture);
+            }
             material = preset.pbrMap
-              ? new THREE.MeshStandardMaterial({ color, roughness: .9, side: source.side })
-              : new THREE.MeshLambertMaterial({ color, side: source.side });
+              ? new THREE.MeshStandardMaterial({ color, map: texture, roughness: .9, side: source.side })
+              : new THREE.MeshLambertMaterial({ color, map: texture, side: source.side });
           }
           source.dispose(); object.material = material;
           mapGeometries.push(object.geometry); mapMaterials.push(material);
         });
+        gltf.scene.scale.set(MAP.modelScale ?? 1, 1, MAP.modelScale ?? 1);
         scene.add(gltf.scene);
       }).catch(() => { /* sem o visual, a partida segue: a colisão está no servidor */ });
     }
@@ -385,7 +322,7 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
       // Os clones de arma são montados quando o modelo (já em cache) resolve: espera um ciclo.
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (disposed) return;
-      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: groundTexture, transparent: true, depthWrite: false }));
+      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: groundLook.map, transparent: true, depthWrite: false }));
       warmUpGroup.add(label);
       const textures = new Set<THREE.Texture>();
       const gather = (root: THREE.Object3D, makeTransparent: boolean) => root.traverse((object) => {
@@ -921,6 +858,7 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
     return () => {
       disposed = true; mapDisposed = true;
       for (const texture of modelTextures) texture.dispose();
+      for (const look of surfaces.values()) { look.map.dispose(); look.bump.dispose(); }
       cancelAnimationFrame(frame); observer.disconnect();
       renderer.domElement.removeEventListener("click", click);
       renderer.domElement.removeEventListener("mousedown", mouseDown);

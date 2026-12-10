@@ -88,6 +88,27 @@ describe("braço levado ao agarre", () => {
     }
   });
 
+  it("encaixa igual com a arma presa à câmera, para qualquer lado que se olhe", () => {
+    for (const yaw of [0, Math.PI / 2, Math.PI, -2.4]) {
+      const source = asset();
+      const rig = instantiateArms(source, "tr", 1);
+      rig.root.updateMatrixWorld(true);
+      const bone = rig.root.getObjectByName(source.hands.left.bone)!;
+      const local = new THREE.Vector3(...source.hands.left.channel).applyMatrix4(bone.matrixWorld.clone().invert());
+      const camera = new THREE.Object3D();
+      camera.rotation.y = yaw;
+      const weapon = new THREE.Group();
+      weapon.position.set(0.18, -0.18, -0.4);
+      camera.add(weapon);
+      rig.root.position.set(0, 0, 0.4);
+      weapon.add(rig.root);
+      rig.reach("left", target());
+      camera.updateMatrixWorld(true);
+      const where = weapon.worldToLocal(local.applyMatrix4(bone.matrixWorld));
+      expect(where.distanceTo(target().at), `olhando a ${yaw}`).toBeLessThan(2e-3);
+    }
+  });
+
   it("deixa o ombro atrás da mão, e não dentro da arma", () => {
     const source = asset();
     const rig = instantiateArms(source, "ct", 1);
