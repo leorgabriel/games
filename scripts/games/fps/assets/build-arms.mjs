@@ -156,39 +156,59 @@ try {
   const groups = source.groups.length ? source.groups : [{ start: 0, count: índice.count, materialIndex: 0 }];
   const nomes = [mesh.material].flat().map((m) => m?.name ?? "");
   const skin = glb.addSkin(THREE, skeleton.bones, toGame, repouso);
+  // Lado de cada vértice, pelo osso de maior peso: o jogo mostra os dois braços ou só um, e
+  // para esconder um braço ele precisa de nós separados.
+  const sourceJoints = source.getAttribute("skinIndex"), sourceWeights = source.getAttribute("skinWeight");
+  const sourceUv = source.getAttribute("uv");
+  const ladoDoVértice = new Array(position.count).fill("right");
+  for (let i = 0; i < position.count; i++) {
+    let escolhido = 0, peso = -1;
+    for (let c = 0; c < 4; c++) {
+      const w = sourceWeights.getComponent(i, c);
+      if (w > peso) { peso = w; escolhido = sourceJoints.getComponent(i, c); }
+    }
+    ladoDoVértice[i] = /^Left/.test(skeleton.bones[escolhido]?.name ?? "") ? "left" : "right";
+  }
   let triangles = 0;
   const partes = [];
   for (const group of groups) {
     const nome = nomes[group.materialIndex ?? 0] ?? "";
     const usa = /sleeve|cloth/i.test(nome) ? "sleeve" : "skin";
-    // Recorta o grupo mantendo só os vértices que ele usa, para cada nó ir leve.
-    const map = new Map();
-    const indices = [], pos = [], uv = [], joints = [], weights = [];
-    const sourceUv = source.getAttribute("uv");
-    const sourceJoints = source.getAttribute("skinIndex"), sourceWeights = source.getAttribute("skinWeight");
-    for (let i = group.start; i < group.start + group.count; i++) {
-      const v = índice.getX(i);
-      let novo = map.get(v);
-      if (novo === undefined) {
-        novo = map.size;
-        map.set(v, novo);
-        pos.push(baked[v * 3], baked[v * 3 + 1], baked[v * 3 + 2]);
-        uv.push(sourceUv.getX(v), sourceUv.getY(v));
-        for (let c = 0; c < 4; c++) { joints.push(sourceJoints.getComponent(v, c)); weights.push(sourceWeights.getComponent(v, c)); }
+    for (const lado of ["right", "left"]) {
+      // Recorta o grupo mantendo só os vértices que ele usa, para cada nó ir leve.
+      const map = new Map();
+      const indices = [], pos = [], uv = [], joints = [], weights = [];
+      const usar = (v) => {
+        let novo = map.get(v);
+        if (novo === undefined) {
+          novo = map.size;
+          map.set(v, novo);
+          pos.push(baked[v * 3], baked[v * 3 + 1], baked[v * 3 + 2]);
+          uv.push(sourceUv.getX(v), sourceUv.getY(v));
+          for (let c = 0; c < 4; c++) { joints.push(sourceJoints.getComponent(v, c)); weights.push(sourceWeights.getComponent(v, c)); }
+        }
+        indices.push(novo);
+      };
+      for (let i = group.start; i + 2 < group.start + group.count; i += 3) {
+        const tri = [0, 1, 2].map((k) => índice.getX(i + k));
+        // O triângulo inteiro vai para o lado da maioria dos seus vértices.
+        const votos = tri.map((v) => ladoDoVértice[v]);
+        if (votos.filter((l) => l === lado).length < 2) continue;
+        for (const v of tri) usar(v);
       }
-      indices.push(novo);
+      if (!indices.length) continue;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+      geometry.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(joints, 4));
+      geometry.setAttribute("skinWeight", new THREE.Float32BufferAttribute(weights, 4));
+      geometry.setIndex(indices);
+      geometry.computeVertexNormals();
+      triangles += indices.length / 3;
+      const nó = glb.addMesh(`arms__${usa}__${lado}`, geometry, material[usa]);
+      glb.bindSkin(nó.mesh, nó.node, skin.skin, geometry);
+      partes.push(`${usa} ${lado} ${indices.length / 3}`);
     }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-    geometry.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(joints, 4));
-    geometry.setAttribute("skinWeight", new THREE.Float32BufferAttribute(weights, 4));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-    triangles += indices.length / 3;
-    const nó = glb.addMesh(`arms__${usa}`, geometry, material[usa]);
-    glb.bindSkin(nó.mesh, nó.node, skin.skin, geometry);
-    partes.push(`${usa} ${indices.length / 3}`);
   }
 
   // ---------- vão do punho ----------

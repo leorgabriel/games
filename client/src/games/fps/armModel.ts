@@ -116,12 +116,19 @@ const SLEEVE: Record<FpsTeam, string> = { ct: "#5d6a7d", tr: "#6b5a3c" };
 /**
  * Cópia dos braços com materiais próprios (a manga ganha a cor do time), pronta para posar.
  * `scale` cresce o conjunto: em primeira pessoa o braço é desenhado maior que o natural, ou
- * não alcança o guarda-mão, que a tela põe bem mais à frente do que o corpo poria.
+ * não alcança o guarda-mão, que a tela põe bem mais à frente do que o corpo poria. `sides`
+ * diz quais braços aparecem; os ossos de ambos continuam lá, só a malha some.
  * A cópia é a do SkeletonUtils: clonar um modelo com pele à mão deixa as malhas apontando
  * para o esqueleto do original, e todos os jogadores se mexeriam juntos.
  */
-export function instantiateArms(asset: ArmsAsset, team: FpsTeam, scale = 1): ArmRig {
+export function instantiateArms(asset: ArmsAsset, team: FpsTeam, scale = 1, sides: readonly ArmSide[] = ["right", "left"]): ArmRig {
   const root = cloneSkinned(asset.scene);
+  // Os dois braços vêm em nós separados por lado: quem quer só um esconde o outro. É o caso
+  // da primeira pessoa, onde a mão do cabo é um modelo à parte e só o apoio é braço inteiro.
+  root.traverse((child) => {
+    const lado = child.name.split("__")[2] as ArmSide | undefined;
+    if (lado && !sides.includes(lado)) child.visible = false;
+  });
   // A escala entra antes de medir o braço: é com ela que a cinemática resolve o triângulo.
   root.scale.setScalar(scale);
   const copies = new Map<THREE.Material, THREE.Material>();
@@ -165,7 +172,9 @@ export function instantiateArms(asset: ArmsAsset, team: FpsTeam, scale = 1): Arm
       upper, fore, hand,
       upperLength: at(upper).distanceTo(at(fore)),
       foreLength: at(fore).distanceTo(at(hand)),
-      channel: new THREE.Vector3(...spec.channel).applyMatrix4(toHand).multiplyScalar(boneScale),
+      // O ponto vem do arquivo no tamanho original: cresce com o braço antes de virar medida
+      // do osso, senão a mão fica deslocada da arma — e justamente onde o braço cresce mais.
+      channel: new THREE.Vector3(...spec.channel).multiplyScalar(scale).applyMatrix4(toHand).multiplyScalar(boneScale),
       along: new THREE.Vector3(...spec.along).applyMatrix4(rotateToHand).normalize(),
       palm: new THREE.Vector3(...spec.palm).applyMatrix4(rotateToHand).normalize(),
     };

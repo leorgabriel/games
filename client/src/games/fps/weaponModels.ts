@@ -25,6 +25,9 @@ const MODEL_URL: Partial<Record<FpsWeaponId, string>> = {
   shotgun: "/models/fps/remington.glb",
 };
 
+/** A mão fechada que segura o cabo, sem braço: gerada por build-hands.mjs. */
+const HANDS_URL = "/models/fps/hands.glb";
+
 /** Posição da arma na mão direita, em espaço de câmera. */
 const ANCHOR = { x: 0.2, y: -0.2, z: -0.5 };
 
@@ -126,7 +129,7 @@ function loadGlb(url: string): Promise<WeaponAsset> {
 
 /** Carrega de uma vez tudo o que as armas usam (para o aquecimento da cena). */
 export function preloadWeapons(): Promise<unknown> {
-  return Promise.all([loadAk74(), loadArms(), ...Object.values(MODEL_URL).map((url) => loadGlb(url!))]);
+  return Promise.all([loadAk74(), loadArms(), loadGlb(HANDS_URL), ...Object.values(MODEL_URL).map((url) => loadGlb(url!))]);
 }
 
 /** Cópia da hierarquia; `own` copia os materiais (avatares mudam brilho e transparência por jogador). */
@@ -200,9 +203,55 @@ function basis(primary: THREE.Vector3, secondary: THREE.Vector3): THREE.Matrix4 
  * aparece na tela, e o braço sai de quadro antes de chegar ao corpo.
  */
 const CHEST = new THREE.Vector3(-ANCHOR.x, -0.42 - ANCHOR.y, -0.05 - ANCHOR.z);
-/** Braço 20% maior que o natural: sem isso a mão de apoio não chega ao guarda-mão. */
-const ARM_SCALE = 1.2;
+/**
+ * Tamanho do braço na tela. Fica no natural: quem resolve o alcance é o ombro, que se
+ * adianta sozinho até a mão chegar ao guarda-mão.
+ */
+const ARM_SCALE = 1;
 
+
+/** Luvas táticas escuras: a pele clara estourava com a exposição da cena e o tom mapping. */
+const GLOVE = new THREE.Color("#3b3631");
+const HAND_SCALE = 0.86;
+/**
+ * Medidas de hands.glb (a mão direita fechada), tiradas do próprio arquivo:
+ *  - o punho fechado é um tubo de ~1,5 cm de raio pelo eixo Y local, passando por FIST_CHANNEL;
+ *  - o polegar está na ponta +Y e o dedinho na -Y, logo o canal corre de +Y para -Y (visto
+ *    pintando as duas metades da malha e olhando de que lado está o polegar);
+ *  - o pulso é a ponta estreita em -Z, centrada em WRIST;
+ *  - a palma olha para PALM: dos dois lados perpendiculares ao canal, o liso, com a crista
+ *    dos nós, é o dorso, e a palma é o oposto.
+ * Com esses fatos a pose de qualquer agarre sai por construção, sem ângulo chutado.
+ */
+const FIST_CHANNEL = new THREE.Vector3(0.0282, 0, 0.0175);
+const WRIST = new THREE.Vector3(-0.0335, -0.02, -0.09);
+const PALM = new THREE.Vector3(0.867, 0, -0.498);
+/** Base da mão no seu próprio espaço: o canal no Y, do polegar para o dedinho, e a palma no X. */
+const HAND_BASIS = basis(new THREE.Vector3(0, -1, 0), PALM);
+
+/** Rotação que leva o canal do punho para `along` e a palma para `palm`. */
+function handTransform(grip: Grip): { quaternion: THREE.Quaternion; channel: THREE.Vector3 } {
+  const along = new THREE.Vector3(...grip.along);
+  const palm = new THREE.Vector3(...grip.palm);
+  const quaternion = new THREE.Quaternion().setFromRotationMatrix(
+    basis(along, palm).multiply(HAND_BASIS.clone().transpose()));
+  return { quaternion, channel: FIST_CHANNEL.clone().multiplyScalar(HAND_SCALE).applyQuaternion(quaternion) };
+}
+
+const dressedHands = new WeakSet<WeaponAsset>();
+/** A mão fechada agarrando `grip`, com o canal do punho exatamente sobre o ponto agarrado. */
+function placeHand(asset: WeaponAsset, grip: Grip): THREE.Object3D {
+  if (!dressedHands.has(asset)) {
+    dressedHands.add(asset);
+    for (const material of asset.materials) { material.color.copy(GLOVE); material.roughness = 0.78; material.userData.glove = true; material.envMapIntensity = 0.35; }
+  }
+  const hand = asset.template.clone(true);
+  hand.scale.setScalar(HAND_SCALE);
+  const { quaternion, channel } = handTransform(grip);
+  hand.quaternion.copy(quaternion);
+  hand.position.set(grip.at[0] - channel.x, grip.at[1] - channel.y, grip.at[2] - channel.z);
+  return hand;
+}
 
 /** O agarre de um lado, no espaço da arma, do jeito que `ArmRig.place` espera. */
 function handTarget(grip: Grip, mirror: boolean): HandTarget {
@@ -233,18 +282,26 @@ export type GripPlacement = {
   along: THREE.Vector3;
 };
 
+/** Onde a malha da mão fechada entra, no espaço da arma. */
+export type FistPlacement = { quaternion: THREE.Quaternion; position: THREE.Vector3; scale: number };
+
 /**
  * Resolve o agarre das duas mãos sem montar nada na tela. É o que permite conferir o encaixe
  * por número — em teste ou desenhando fora do jogo — em vez de só no olho, que foi como os
  * erros de altura e de lado da palma passaram despercebidos antes.
  */
-export function gripPlacement(id: FpsWeaponId): { right: GripPlacement; left?: GripPlacement } {
+export function gripPlacement(id: FpsWeaponId): { right: GripPlacement; left?: GripPlacement; fist: FistPlacement } {
   const setup = VIEW[id] ?? VIEW.ak47;
   const resolve = (grip: Grip, mirror: boolean): GripPlacement => {
     const target = handTarget(grip, mirror);
     return { at: target.at, palm: target.palm, along: target.along };
   };
-  return { right: resolve(setup.right, false), left: setup.left && resolve(setup.left, true) };
+  const { quaternion, channel } = handTransform(setup.right);
+  return {
+    right: resolve(setup.right, false),
+    left: setup.left && resolve(setup.left, true),
+    fist: { quaternion, scale: HAND_SCALE, position: new THREE.Vector3(...setup.right.at).sub(channel) },
+  };
 }
 
 export function buildViewModel(id: FpsWeaponId, skin: FpsAkSkin = "classica", team: FpsTeam = "ct"): ViewModel {
@@ -279,27 +336,33 @@ export function buildViewModel(id: FpsWeaponId, skin: FpsAkSkin = "classica", te
     }).catch((error) => console.warn(`Modelo da arma ${id} indisponível.`, error));
   }
 
-  // As duas mãos seguram a arma — direita no punho, esquerda no guarda-mão — e os braços
-  // saem delas até os ombros. Tudo é filho da arma, para acompanhar o coice e a engatilhada
-  // junto; os ombros é que são postos onde o corpo de quem segura estaria.
+  // As duas mãos seguram a arma, e cada uma de um jeito. A do cabo é a mão fechada avulsa:
+  // fica no canto da tela, quase sempre meio fora de quadro, e já encaixava bem. A de apoio
+  // é o braço inteiro, com esqueleto — é a que o jogador vê de verdade, segurando por baixo
+  // do guarda-mão. Tudo é filho da arma, para acompanhar o coice e a engatilhada junto; só o
+  // ombro é posto onde o corpo de quem segura estaria.
+  loadGlb(HANDS_URL).then((hands) => {
+    weapon.add(placeHand(hands, setup.right));
+  }).catch((error) => console.warn("Modelo da mão indisponível.", error));
+
   let arms: ArmRig | undefined;
-  const rightTarget = handTarget(setup.right, false);
   const leftTarget = setup.left && handTarget(setup.left, true);
   /** Reposiciona a mão de apoio: é o que a bomba da escopeta move. */
   const pulled = { ...leftTarget, at: new THREE.Vector3() } as HandTarget;
   const placeHands = (pull?: THREE.Vector3) => {
     if (!arms || !leftTarget) return;
-    arms.reach("right", rightTarget);
     if (!pull) { arms.reach("left", leftTarget); return; }
     pulled.at.copy(leftTarget.at).add(pull);
     arms.place("left", pulled);
   };
-  loadArms().then((asset) => {
-    arms = instantiateArms(asset, team, ARM_SCALE);
-    arms.root.position.copy(CHEST).applyMatrix4(new THREE.Matrix4().copy(weapon.matrix).invert());
-    weapon.add(arms.root);
-    placeHands();
-  }).catch((error) => console.warn("Modelo dos braços indisponível.", error));
+  if (leftTarget) {
+    loadArms().then((asset) => {
+      arms = instantiateArms(asset, team, ARM_SCALE, ["left"]);
+      arms.root.position.copy(CHEST).applyMatrix4(new THREE.Matrix4().copy(weapon.matrix).invert());
+      weapon.add(arms.root);
+      placeHands();
+    }).catch((error) => console.warn("Modelo do braço indisponível.", error));
+  }
 
   let swingUntil = 0;
   let swingHeavy = false;
