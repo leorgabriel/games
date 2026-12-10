@@ -231,7 +231,9 @@ export function instantiateArms(asset: ArmsAsset, team: FpsTeam, scale = 1): Arm
 
       // Triângulo ombro-cotovelo-mão: o cotovelo é o terceiro vértice, do lado do `POLE`.
       axis.copy(handAt).sub(shoulderAt);
-      const reach = (chain.upperLength + chain.foreLength) * 0.999;
+      // Sem folga no alcance: o `clamp` do arco-cosseno já segura o arredondamento, e a folga
+      // deixava um cotovelo dobrado de mentira no braço esticado.
+      const reach = chain.upperLength + chain.foreLength;
       const distance = Math.min(axis.length(), reach) || 1e-4;
       axis.normalize();
       const alongAxis = (distance * distance + chain.upperLength * chain.upperLength - chain.foreLength * chain.foreLength) / (2 * distance);

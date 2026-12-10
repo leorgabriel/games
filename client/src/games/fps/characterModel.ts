@@ -92,14 +92,21 @@ export function instantiateCharacter(asset: CharacterAsset, team: FpsTeam): Char
     group.position.copy(asset.pivots[part]);
     return [part, group];
   })) as Record<CharacterPart, THREE.Group>;
+  // O corpo é uma árvore de juntas. Cada pivô vem do arquivo em medida absoluta, então ao
+  // pendurar uma peça na outra desconta-se o pivô de quem a segura — senão a peça soma as
+  // duas alturas e sai voando (era o que punha a cabeça a dois metros e meio do chão).
+  const joint = (parent: CharacterPart, ...children: CharacterPart[]) => {
+    for (const child of children) {
+      parts[child].position.sub(asset.pivots[parent]);
+      parts[parent].add(parts[child]);
+    }
+  };
   // Cabeça e braços penduram no tronco: inclinar o tronco leva o resto do corpo de cima junto.
-  parts.torso.add(parts.head, parts.armL, parts.armR);
+  joint("torso", "head", "armL", "armR");
   // A canela pendura no joelho, e o joelho é filho da coxa: é esta junta a mais que permite
   // ao pé ficar no chão enquanto a perna avança.
-  parts.shinL.position.sub(asset.pivots.legL);
-  parts.shinR.position.sub(asset.pivots.legR);
-  parts.legL.add(parts.shinL);
-  parts.legR.add(parts.shinR);
+  joint("legL", "shinL");
+  joint("legR", "shinR");
   pelvis.add(parts.torso, parts.legL, parts.legR);
 
   for (const child of [...object.children]) {
@@ -176,7 +183,10 @@ function footCycle(phase: number, out: { y: number; z: number }): void {
  */
 function solveLeg(thigh: THREE.Object3D, shin: THREE.Object3D, hipY: number, footY: number, footZ: number, upper: number, lower: number): void {
   const dy = footY - hipY, dz = footZ;
-  const reach = (upper + lower) * 0.999;
+  // Alcance cheio, sem folga: com folga a perna esticada ainda pedia uns graus de joelho (um
+  // milímetro a menos de alcance vira três graus), e o soldado ficava sempre meio agachado.
+  // O `clamp` do arco-cosseno é que cuida do arredondamento.
+  const reach = upper + lower;
   const distance = Math.min(Math.hypot(dy, dz), reach) || 1e-4;
   const line = Math.atan2(-dz, -dy);
   const atHip = Math.acos(clamp((distance * distance + upper * upper - lower * lower) / (2 * distance * upper), -1, 1));
@@ -212,7 +222,7 @@ export function poseCharacter(rig: CharacterRig, pose: CharacterPose): void {
     right.z *= gait; right.y *= gait;
     // O quadril desce o bastante para a perna mais esticada ainda alcançar o chão. Daí sai
     // sozinho o sobe-e-desce do andar: alto no meio do apoio, baixo quando os pés se abrem.
-    const reach = (rig.thigh + rig.shin) * 0.999;
+    const reach = rig.thigh + rig.shin;
     const need = (foot: { y: number; z: number }) => rig.hip - Math.sqrt(Math.max(0.01, reach * reach - foot.z * foot.z)) - foot.y;
     const drop = Math.min(MAX_DROP, Math.max(0, Math.max(need(left), need(right))));
     rig.pelvis.position.y = -drop;
