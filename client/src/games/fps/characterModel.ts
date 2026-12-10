@@ -17,7 +17,7 @@ const MODEL_URL: Record<FpsTeam, string> = { ct: "/models/fps/ct.glb", tr: "/mod
 export const TEAM_COLOR: Record<FpsTeam, string> = { ct: "#4b8ff0", tr: "#f08a2c" };
 export const TEAM_NAME: Record<FpsTeam, string> = { ct: "Contraterroristas", tr: "Terroristas" };
 
-export const CHARACTER_PARTS = ["torso", "head", "armL", "armR", "legL", "legR"] as const;
+export const CHARACTER_PARTS = ["torso", "head", "armL", "armR", "legL", "legR", "shinL", "shinR"] as const;
 export type CharacterPart = typeof CHARACTER_PARTS[number];
 
 export type CharacterAsset = {
@@ -29,11 +29,17 @@ export type CharacterAsset = {
 /** Peças articuladas de um avatar, prontas para `poseCharacter`. */
 export type CharacterRig = {
   root: THREE.Group;
+  /** Quadril: tudo o que é corpo pendura aqui, e é ele que sobe e desce na passada. */
+  pelvis: THREE.Group;
   parts: Record<CharacterPart, THREE.Group>;
   /** Mão direita (filha do braço direito): é onde a arma entra. */
   hand: THREE.Group;
   /** Altura da cintura: é o pivô do tronco, e a pose desloca o corpo a partir dela. */
   waist: number;
+  /** Altura do quadril e comprimentos de coxa e canela, para a cinemática das pernas. */
+  hip: number;
+  thigh: number;
+  shin: number;
 };
 
 const pending = new Map<FpsTeam, Promise<CharacterAsset>>();
@@ -79,6 +85,8 @@ export function instantiateCharacter(asset: CharacterAsset, team: FpsTeam): Char
   });
 
   const root = new THREE.Group();
+  const pelvis = new THREE.Group();
+  root.add(pelvis);
   const parts = Object.fromEntries(CHARACTER_PARTS.map((part) => {
     const group = new THREE.Group();
     group.position.copy(asset.pivots[part]);
@@ -86,7 +94,13 @@ export function instantiateCharacter(asset: CharacterAsset, team: FpsTeam): Char
   })) as Record<CharacterPart, THREE.Group>;
   // Cabeça e braços penduram no tronco: inclinar o tronco leva o resto do corpo de cima junto.
   parts.torso.add(parts.head, parts.armL, parts.armR);
-  root.add(parts.torso, parts.legL, parts.legR);
+  // A canela pendura no joelho, e o joelho é filho da coxa: é esta junta a mais que permite
+  // ao pé ficar no chão enquanto a perna avança.
+  parts.shinL.position.sub(asset.pivots.legL);
+  parts.shinR.position.sub(asset.pivots.legR);
+  parts.legL.add(parts.shinL);
+  parts.legR.add(parts.shinR);
+  pelvis.add(parts.torso, parts.legL, parts.legR);
 
   for (const child of [...object.children]) {
     const name = child.name.split("__")[0] as CharacterPart;
@@ -96,7 +110,11 @@ export function instantiateCharacter(asset: CharacterAsset, team: FpsTeam): Char
   const hand = new THREE.Group();
   hand.position.copy(asset.rightHand).sub(asset.pivots.armR);
   parts.armR.add(hand);
-  return { root, parts, hand, waist: asset.pivots.torso.y };
+  const hip = (asset.pivots.legL.y + asset.pivots.legR.y) / 2;
+  const knee = (asset.pivots.shinL.y + asset.pivots.shinR.y) / 2;
+  // A canela vai do joelho até a sola, não até o tornozelo: assim o alvo da cinemática é o
+  // ponto que encosta no chão, e é o chão que decide a pose da perna.
+  return { root, pelvis, parts, hand, waist: asset.pivots.torso.y, hip, thigh: hip - knee, shin: knee };
 }
 
 /** Estado que o avatar precisa mostrar. Ângulos em radianos, velocidades em metros. */
@@ -115,7 +133,61 @@ export type CharacterPose = {
   kick: number;
 };
 
-const SWING = 0.72;
+/**
+ * Fase da passada por metro caminhado: um ciclo inteiro (dois passos) a cada 1,2 m. A cena
+ * acumula a fase pelo caminho andado, e não pelo tempo, por isso a cadência acompanha a
+ * velocidade sozinha e o pé plantado não patina.
+ */
+export const STRIDE_PER_METER = (Math.PI * 2) / 1.2;
+/** Meio passo: é exatamente o que o pé plantado recua enquanto o corpo anda meio ciclo. */
+const STEP = Math.PI / 2 / STRIDE_PER_METER;
+/** Altura que o pé levanta no balanço. */
+const LIFT = 0.12;
+/** Quanto o quadril pode baixar para o pé alcançar o chão no fim do passo. Mais do que isto
+ * e o corpo visto ficaria mais baixo que a caixa de acerto do servidor. */
+const MAX_DROP = 0.05;
+
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+
+/**
+ * Onde o pé deste lado está no ciclo, em relação ao quadril: `z` para a frente é negativo
+ * (o modelo olha para -Z) e `y` é a altura da sola.
+ *
+ * Meio ciclo apoiado, meio no ar. No apoio o pé recua em linha reta à velocidade do corpo —
+ * é isso que tira o deslizamento —, e no balanço volta à frente levantando num arco.
+ */
+function footCycle(phase: number, out: { y: number; z: number }): void {
+  const u = ((phase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  if (u < Math.PI) {
+    const t = u / Math.PI;
+    out.z = STEP * (2 * t - 1);
+    out.y = 0;
+  } else {
+    const t = (u - Math.PI) / Math.PI;
+    out.z = STEP * (1 - 2 * t);
+    out.y = LIFT * Math.sin(Math.PI * t);
+  }
+}
+
+/**
+ * Gira coxa e canela para o pé cair em (`footY`, `footZ`), medidos a partir do quadril que
+ * está a `hipY` do chão. É o triângulo de sempre: sabendo os três lados saem os dois
+ * ângulos, e o joelho dobra para a frente porque é assim que dobra o de gente.
+ */
+function solveLeg(thigh: THREE.Object3D, shin: THREE.Object3D, hipY: number, footY: number, footZ: number, upper: number, lower: number): void {
+  const dy = footY - hipY, dz = footZ;
+  const reach = (upper + lower) * 0.999;
+  const distance = Math.min(Math.hypot(dy, dz), reach) || 1e-4;
+  const line = Math.atan2(-dz, -dy);
+  const atHip = Math.acos(clamp((distance * distance + upper * upper - lower * lower) / (2 * distance * upper), -1, 1));
+  const atFoot = Math.acos(clamp((distance * distance + lower * lower - upper * upper) / (2 * distance * lower), -1, 1));
+  thigh.rotation.x = line + atHip;
+  shin.rotation.x = -(atHip + atFoot);
+}
+
+/** Estado interno da pose, reaproveitado para não alocar por quadro e por jogador. */
+const left = { y: 0, z: 0 };
+const right = { y: 0, z: 0 };
 
 /**
  * Põe o avatar na pose do estado. Chamada por quadro para cada jogador visível — por isso
@@ -123,18 +195,37 @@ const SWING = 0.72;
  */
 export function poseCharacter(rig: CharacterRig, pose: CharacterPose): void {
   const { parts } = rig;
-  const gait = Math.min(1, pose.speed / 6.35);
-  const swing = pose.airborne ? 0 : Math.sin(pose.stride) * SWING * gait;
-  const crouch = Math.max(0, Math.min(1, pose.crouch));
+  // Perto de parado a passada se desfaz: a fase anda com a distância, então sem isto as
+  // pernas congelariam no meio de um passo em vez de voltar a ficar embaixo do corpo.
+  const gait = clamp(pose.speed / 1.4, 0, 1);
+  const crouch = clamp(pose.crouch, 0, 1);
 
-  // Pernas: passada alternada; agachado elas vão à frente, como quem dobra o joelho; no ar,
-  // recolhem as duas.
-  const tuck = pose.airborne ? 0.5 : crouch * 0.6;
-  parts.legL.rotation.x = tuck + swing;
-  parts.legR.rotation.x = tuck - swing;
+  if (pose.airborne) {
+    // No ar as duas pernas recolhem, a de trás mais que a da frente.
+    parts.legL.rotation.x = 0.55; parts.shinL.rotation.x = -0.8;
+    parts.legR.rotation.x = 0.3; parts.shinR.rotation.x = -1.1;
+    rig.pelvis.position.y = 0;
+  } else {
+    footCycle(pose.stride, left);
+    footCycle(pose.stride + Math.PI, right);
+    left.z *= gait; left.y *= gait;
+    right.z *= gait; right.y *= gait;
+    // O quadril desce o bastante para a perna mais esticada ainda alcançar o chão. Daí sai
+    // sozinho o sobe-e-desce do andar: alto no meio do apoio, baixo quando os pés se abrem.
+    const reach = (rig.thigh + rig.shin) * 0.999;
+    const need = (foot: { y: number; z: number }) => rig.hip - Math.sqrt(Math.max(0.01, reach * reach - foot.z * foot.z)) - foot.y;
+    const drop = Math.min(MAX_DROP, Math.max(0, Math.max(need(left), need(right))));
+    rig.pelvis.position.y = -drop;
+    const hipY = rig.hip - drop;
+    solveLeg(parts.legL, parts.shinL, hipY, left.y, left.z, rig.thigh, rig.shin);
+    solveLeg(parts.legR, parts.shinR, hipY, right.y, right.z, rig.thigh, rig.shin);
+  }
 
-  // Tronco: inclina à frente ao agachar (girando na cintura) e recua no coice do tiro.
-  parts.torso.rotation.x = crouch * 0.22 - pose.kick * 0.05;
+  // Tronco: inclina à frente ao agachar (girando na cintura), recua no coice do tiro e
+  // torce de leve com a passada, que é o que tira o ar de boneco.
+  const swing = pose.airborne ? 0 : Math.sin(pose.stride) * gait;
+  parts.torso.rotation.x = crouch * 0.22 - pose.kick * 0.05 + (pose.airborne ? 0 : 0.06 * gait);
+  parts.torso.rotation.y = -swing * 0.09;
   parts.torso.position.y = rig.waist - crouch * 0.06;
 
   // Braços: sobem no coice e balançam de leve com a passada (seguram a arma, não soltam).
@@ -143,5 +234,6 @@ export function poseCharacter(rig: CharacterRig, pose: CharacterPose): void {
   parts.armR.rotation.x = arms;
 
   // Cabeça: olha para onde a pessoa mira, descontando o que o tronco já inclinou.
-  parts.head.rotation.x = Math.max(-0.7, Math.min(0.7, pose.pitch * 0.75)) - parts.torso.rotation.x;
+  parts.head.rotation.x = clamp(pose.pitch * 0.75, -0.7, 0.7) - parts.torso.rotation.x;
+  parts.head.rotation.y = -parts.torso.rotation.y;
 }

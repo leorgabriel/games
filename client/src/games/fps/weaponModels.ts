@@ -42,8 +42,11 @@ type Grip = {
   at: [number, number, number];
   /** Eixo do que a mão abraça — o cabo, o guarda-mão —, do lado do polegar para o do dedinho. */
   along: [number, number, number];
-  /** Para onde o pulso aponta: é de lá que vem o antebraço. */
-  wrist: [number, number, number];
+  /**
+   * Para onde a palma olha. É o que decide de que lado da arma a mão fica: a mão de apoio
+   * tem a palma para cima, com o dorso por baixo, e a arma deitada nela.
+   */
+  palm: [number, number, number];
 };
 type ViewSetup = {
   /** Deslocamento da arma em relação à âncora (o punho fica perto dela). */
@@ -55,21 +58,27 @@ type ViewSetup = {
 };
 
 // O cabo de pistola é um poste inclinado para trás: o polegar fica em cima, então o canal
-// desce por ele. O pulso sai por baixo e atrás, na direção do ombro direito.
-const gripAt = (y: number, z: number, lean = 0.3): Grip => ({ at: [0, y, z], along: [0, -1, lean], wrist: [0.22, -0.3, 1] });
-// O guarda-mão é um tubo deitado no eixo do cano: o polegar da mão de apoio aponta para a boca
-// do cano (-Z), logo o canal corre para trás (+Z), e o pulso desce, de onde sobe o antebraço.
-const foregripAt = (y: number, z: number): Grip => ({ at: [0, y, z], along: [0, 0, 1], wrist: [-0.3, -0.92, 0.25] });
-// As alturas (`y`) são o centro do corpo da arma naquele ponto, medido em cada GLB — e não
-// um chute: antes a mão de apoio agarrava abaixo do guarda-mão da AK e ficava pendurada no
-// vazio. Na escopeta o `y` é negativo porque a bomba fica debaixo do cano.
+// desce por ele. A mão pega o cabo pelo lado direito, com a palma olhando para dentro e um
+// pouco para trás — é essa inclinação que faz o antebraço sair por trás, do lado do ombro.
+const gripAt = (y: number, z: number, lean = 0.3): Grip => ({ at: [0, y, z], along: [0, -1, lean], palm: [-0.9, -0.1, 0.35] });
+// Mão de apoio: a arma fica deitada na palma virada para cima, com o dorso da mão por baixo.
+// O polegar aponta para a boca do cano (-Z), logo o canal corre para trás (+Z).
+const foregripAt = (y: number, z: number): Grip => ({ at: [0, y, z], along: [0, 0, 1], palm: [0.12, 1, 0] });
+// Cada ponto é o MEIO da peça que a mão abraça, lido fatiando o GLB e conferido desenhando
+// a arma em faixas de 5 cm com os dois pontos marcados. Pegar o meio é o que faltava: a mão
+// estava na borda de cima do cabo e do guarda-mão, e por isso parecia pendurada neles.
 const VIEW: Record<FpsWeaponId, ViewSetup> = {
-  ak47: { offset: [-0.02, 0.02, 0.1], yaw: 0.05, right: gripAt(-0.072, 0.004), left: foregripAt(0.03, -0.31) },
-  m4a1: { offset: [-0.02, 0.02, 0.08], yaw: 0.05, right: gripAt(-0.085, 0.015), left: foregripAt(0, -0.3) },
-  awp: { offset: [-0.02, 0.03, 0.12], yaw: 0.05, right: gripAt(-0.085, 0.01), left: foregripAt(0.03, -0.42) },
-  shotgun: { offset: [-0.02, 0.02, 0.12], yaw: 0.05, right: gripAt(-0.03, 0.01, 0.45), left: foregripAt(-0.022, -0.36) },
+  // AK: cabo em z 0,00..0,05 descendo até y -0,13; o guarda-mão de madeira vai de z -0,40
+  // (onde começa o bloco de gás) a -0,26, e a mão fica no meio dele.
+  ak47: { offset: [-0.02, 0.02, 0.1], yaw: 0.05, right: gripAt(-0.075, 0.02), left: foregripAt(0.019, -0.33) },
+  // M4: guarda-mão é um tubo parelho de 5,5 cm em torno de y 0, de z -0,42 a -0,22.
+  m4a1: { offset: [-0.02, 0.02, 0.08], yaw: 0.05, right: gripAt(-0.095, 0.02), left: foregripAt(0, -0.33) },
+  // AWP: o cabo desce até y -0,185 e o guarda-mão do chassi corre por baixo do cano, em y -0,07.
+  awp: { offset: [-0.02, 0.03, 0.12], yaw: 0.05, right: gripAt(-0.11, 0.025), left: foregripAt(-0.07, -0.49) },
+  // Escopeta: coronha inglesa, sem cabo de pistola — a direita segura o colo da coronha.
+  shotgun: { offset: [-0.02, 0.02, 0.12], yaw: 0.05, right: gripAt(-0.035, -0.03, 0.45), left: foregripAt(-0.022, -0.34) },
   // Karambit: o cabo fica deitado no eixo Z e a mão o abraça como a um cabo de ferramenta.
-  knife: { offset: [0, 0.05, 0.12], yaw: 0, right: { at: [0, 0, 0.05], along: [0, 0, 1], wrist: [0.2, -0.45, 1] } },
+  knife: { offset: [0, 0.05, 0.12], yaw: 0, right: { at: [0, 0, 0.05], along: [0, 0, 1], palm: [-0.3, 0.95, 0] } },
 };
 
 /** Onde o punho da arma fica em relação à mão direita do avatar (ver characterModel). */
@@ -181,12 +190,16 @@ const HAND_SCALE = 0.86;
 /**
  * Medidas de hands.glb (a mão direita fechada), tiradas do próprio arquivo:
  *  - o punho fechado é um tubo de ~1,5 cm de raio pelo eixo Y local, passando por FIST_CHANNEL;
- *  - o tubo se abre para -Y, que é por onde entra o polegar: esse é o lado de cima da mão;
- *  - o pulso é a ponta estreita em -Z, centrada em WRIST.
- * Com esses três fatos a pose de qualquer agarre sai por construção.
+ *  - o polegar está na ponta +Y e o dedinho na -Y, logo o canal corre de +Y para -Y (visto
+ *    pintando as duas metades da malha e olhando de que lado está o polegar);
+ *  - o pulso é a ponta estreita em -Z, centrada em WRIST;
+ *  - a palma olha para PALM: dos dois lados perpendiculares ao canal, o liso, com a crista
+ *    dos nós, é o dorso, e a palma é o oposto.
+ * Com esses fatos a pose de qualquer agarre sai por construção, sem ângulo chutado.
  */
 const FIST_CHANNEL = new THREE.Vector3(0.0282, 0, 0.0175);
 const WRIST = new THREE.Vector3(-0.0335, -0.02, -0.09);
+const PALM = new THREE.Vector3(0.867, 0, -0.498);
 /** Raio do pulso na malha, antes da escala: o antebraço nasce com esta grossura. */
 const WRIST_RADIUS = 0.033;
 
@@ -197,19 +210,19 @@ function basis(primary: THREE.Vector3, secondary: THREE.Vector3): THREE.Matrix4 
   const z = new THREE.Vector3().crossVectors(x, y);
   return new THREE.Matrix4().makeBasis(x, y, z);
 }
-/** Base da mão no seu próprio espaço: canal no Y, pulso puxando o X. */
-const HAND_BASIS = basis(new THREE.Vector3(0, 1, 0), WRIST.clone().sub(FIST_CHANNEL));
+/** Base da mão no seu próprio espaço: o canal no Y, do polegar para o dedinho, e a palma no X. */
+const HAND_BASIS = basis(new THREE.Vector3(0, -1, 0), PALM);
 
 /**
- * Rotação que leva o canal do punho para `along` e o pulso para `wrist`. Na mão esquerda,
+ * Rotação que leva o canal do punho para `along` e a palma para `palm`. Na mão esquerda,
  * que é o espelho da direita em X, os alvos são refletidos antes: a reflexão do suporte
- * desfaz a troca e a mão sai com o polegar do lado certo.
+ * desfaz a troca e a mão sai com o polegar e a palma do lado certo.
  */
 function handTransform(grip: Grip, mirror: boolean): { quaternion: THREE.Quaternion; channel: THREE.Vector3; wrist: THREE.Vector3 } {
   const flip = (v: THREE.Vector3) => (mirror ? v.setX(-v.x) : v);
   const along = flip(new THREE.Vector3(...grip.along));
-  const toWrist = flip(new THREE.Vector3(...grip.wrist));
-  const rotation = basis(along, toWrist).multiply(HAND_BASIS.clone().transpose());
+  const palm = flip(new THREE.Vector3(...grip.palm));
+  const rotation = basis(along, palm).multiply(HAND_BASIS.clone().transpose());
   const quaternion = new THREE.Quaternion().setFromRotationMatrix(rotation);
   // Onde o canal e o pulso caem depois de girar, escalar e (na esquerda) espelhar.
   const place = (point: THREE.Vector3) => {
@@ -221,8 +234,12 @@ function handTransform(grip: Grip, mirror: boolean): { quaternion: THREE.Quatern
 }
 
 const dressedHands = new WeakSet<WeaponAsset>();
-/** A mão agarrando `grip`, mais o pulso onde o antebraço se encaixa (no espaço da arma). */
-function placeHand(asset: WeaponAsset, grip: Grip, mirror: boolean): { holder: THREE.Object3D; wrist: THREE.Vector3 } {
+/**
+ * A mão agarrando `grip`, mais o pulso e a direção em que o braço sai dele (no espaço da
+ * arma). A direção vem da própria malha girada, e não de um número declarado à parte: assim
+ * o braço nasce sempre pelo lado certo da mão, seja qual for a pose.
+ */
+function placeHand(asset: WeaponAsset, grip: Grip, mirror: boolean): { holder: THREE.Object3D; wrist: THREE.Vector3; out: THREE.Vector3 } {
   if (!dressedHands.has(asset)) {
     dressedHands.add(asset);
     for (const material of asset.materials) { material.color.copy(GLOVE); material.roughness = 0.78; material.userData.glove = true; material.envMapIntensity = 0.35; }
@@ -236,39 +253,59 @@ function placeHand(asset: WeaponAsset, grip: Grip, mirror: boolean): { holder: T
   if (mirror) holder.scale.x = -1; // espelho da direita vira a mão esquerda
   // O canal cai exatamente sobre o ponto agarrado.
   holder.position.set(grip.at[0] - channel.x, grip.at[1] - channel.y, grip.at[2] - channel.z);
-  return { holder, wrist: new THREE.Vector3(...grip.at).add(wrist).sub(channel) };
+  return {
+    holder,
+    wrist: new THREE.Vector3(...grip.at).add(wrist).sub(channel),
+    out: wrist.clone().sub(channel).normalize(),
+  };
 }
 
-/** Comprimento do antebraço desenhado: o bastante para sair da tela sem mostrar o cotovelo. */
-const FOREARM_LENGTH = 0.46;
 const SLEEVE: Record<FpsTeam, string> = { ct: "#26303f", tr: "#3d3024" };
+/**
+ * Ombros de quem segura, no espaço do grupo da arma. Saem da medida do corpo em relação ao
+ * olho — 19 cm para o lado, 42 cm abaixo e 8 cm atrás — menos o ANCHOR, que é onde o grupo
+ * fica. É para esses dois pontos que os braços convergem, e é isso que os prende ao corpo.
+ */
+const SHOULDER: Record<"right" | "left", [number, number, number]> = {
+  right: [0.19 - ANCHOR.x, -0.42 - ANCHOR.y, 0.08 - ANCHOR.z],
+  left: [-0.19 - ANCHOR.x, -0.42 - ANCHOR.y, 0.08 - ANCHOR.z],
+};
+
+/** Um tubo cônico de `from` a `to`, com as pontas arredondadas pelos discos do cilindro. */
+function limb(from: THREE.Vector3, to: THREE.Vector3, fromRadius: number, toRadius: number, material: THREE.Material): THREE.Mesh {
+  const direction = to.clone().sub(from);
+  const length = direction.length() || 1e-4;
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(toRadius, fromRadius, length, 12, 1, false), material);
+  mesh.position.copy(from).addScaledVector(direction, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+  mesh.userData.sharedAsset = false;
+  return mesh;
+}
 
 /**
- * Antebraço e manga do uniforme, do pulso para o cotovelo. Sem isto a mão parece flutuar:
- * o braço é o que amarra a arma ao corpo de quem está vendo. A direção é a do próprio pulso
- * da pose, então o braço sempre sai pelo lado certo da mão.
+ * Braço do jogador, do pulso até o ombro. Sem ele a mão parece flutuar: o braço é o que
+ * amarra a arma ao corpo de quem está vendo.
+ *
+ * São dois segmentos, não um cilindro reto: o primeiro sai do pulso na direção em que a mão
+ * aponta (medida na malha girada, em `placeHand`), e o segundo dobra dali para o ombro. O
+ * vinco entre eles é o cotovelo, e é ele que faz o braço parecer braço e não cano.
  */
-function buildForearm(from: THREE.Vector3, grip: Grip, team: FpsTeam): THREE.Object3D {
-  // `grip.wrist` já está no espaço da arma: o espelhamento da mão esquerda acontece dentro do
-  // suporte dela e não vale aqui. Inverter de novo mandava o braço esquerdo para a direita.
-  const direction = new THREE.Vector3(...grip.wrist).normalize();
+function buildArm(wrist: THREE.Vector3, out: THREE.Vector3, side: "right" | "left", team: FpsTeam, toWeaponSpace: THREE.Matrix4): THREE.Object3D {
   const group = new THREE.Group();
-  const sleeve = new THREE.Mesh(
-    new THREE.CylinderGeometry(WRIST_RADIUS * HAND_SCALE * 1.6, WRIST_RADIUS * HAND_SCALE * 1.05, FOREARM_LENGTH, 12, 1, false),
-    new THREE.MeshStandardMaterial({ color: SLEEVE[team], roughness: 0.88, metalness: 0.05 }),
+  const fabric = new THREE.MeshStandardMaterial({ color: SLEEVE[team], roughness: 0.88, metalness: 0.05 });
+  const skin = WRIST_RADIUS * HAND_SCALE;
+  const shoulder = new THREE.Vector3(...SHOULDER[side]).applyMatrix4(toWeaponSpace);
+  // O cotovelo fica a um antebraço do pulso, puxado para o ombro: braço dobrado, como o de
+  // quem traz a arma junto ao corpo.
+  const forearm = Math.min(0.3, wrist.distanceTo(shoulder) * 0.62);
+  const elbow = wrist.clone().addScaledVector(out, forearm).lerp(shoulder, 0.22);
+  group.add(
+    limb(wrist, elbow, skin * 1.05, skin * 1.35, fabric),
+    limb(elbow, shoulder, skin * 1.35, skin * 1.7, fabric),
+    // Punho da luva, um pouco mais largo que o pulso, para cobrir a emenda com a mão.
+    limb(wrist.clone().addScaledVector(out, -0.012), wrist.clone().addScaledVector(out, 0.03), skin * 1.2, skin * 1.2,
+      new THREE.MeshStandardMaterial({ color: GLOVE, roughness: 0.8, metalness: 0.05 })),
   );
-  // O cilindro nasce no eixo Y, centrado: a ponta fina (-Y) vai para o pulso.
-  sleeve.position.copy(direction).multiplyScalar(FOREARM_LENGTH / 2 - 0.015);
-  sleeve.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
-  // Punho da luva, um pouco mais largo que o pulso medido na malha, para cobrir a emenda.
-  const cuff = new THREE.Mesh(
-    new THREE.CylinderGeometry(WRIST_RADIUS * HAND_SCALE * 1.2, WRIST_RADIUS * HAND_SCALE * 1.2, 0.035, 12, 1, false),
-    new THREE.MeshStandardMaterial({ color: GLOVE, roughness: 0.8, metalness: 0.05 }),
-  );
-  cuff.position.copy(direction).multiplyScalar(0.012);
-  cuff.quaternion.copy(sleeve.quaternion);
-  for (const mesh of [sleeve, cuff]) { mesh.userData.sharedAsset = false; group.add(mesh); }
-  group.position.copy(from);
   return group;
 }
 
@@ -280,6 +317,45 @@ export const ACTION_TIMING: Record<"bolt" | "pump", { delay: number; duration: n
   bolt: { delay: 170, duration: 430 },
   pump: { delay: 150, duration: 450 },
 };
+
+/** Onde uma das mãos ficou, no espaço da arma, depois de resolvida a pose. */
+export type GripPlacement = {
+  /** O ponto da arma que o punho abraça. */
+  at: THREE.Vector3;
+  /** Para onde a palma olha de verdade, já com o espelhamento da mão esquerda. */
+  palm: THREE.Vector3;
+  /** Onde o pulso caiu e por onde o braço sai dele. */
+  wrist: THREE.Vector3;
+  out: THREE.Vector3;
+  /** A pose da malha: gire por `quaternion`, espelhe em X se `mirror`, some `offset`. */
+  quaternion: THREE.Quaternion;
+  offset: THREE.Vector3;
+  mirror: boolean;
+};
+
+/**
+ * Resolve a pose das mãos sem montar nada na tela. É o que permite conferir o encaixe por
+ * número — em teste ou desenhando fora do jogo — em vez de só no olho, que foi como os
+ * erros de altura e de lado da palma passaram despercebidos antes.
+ */
+export function gripPlacement(id: FpsWeaponId): { right: GripPlacement; left?: GripPlacement } {
+  const setup = VIEW[id] ?? VIEW.ak47;
+  const resolve = (grip: Grip, mirror: boolean): GripPlacement => {
+    const { quaternion, channel, wrist } = handTransform(grip, mirror);
+    const palm = PALM.clone().applyQuaternion(quaternion);
+    if (mirror) palm.x = -palm.x;
+    return {
+      at: new THREE.Vector3(...grip.at),
+      palm: palm.normalize(),
+      wrist: new THREE.Vector3(...grip.at).add(wrist).sub(channel),
+      out: wrist.clone().sub(channel).normalize(),
+      quaternion,
+      offset: new THREE.Vector3(...grip.at).sub(channel),
+      mirror,
+    };
+  };
+  return { right: resolve(setup.right, false), left: setup.left && resolve(setup.left, true) };
+}
 
 export function buildViewModel(id: FpsWeaponId, skin: FpsAkSkin = "classica", team: FpsTeam = "ct"): ViewModel {
   const setup = VIEW[id] ?? VIEW.ak47;
@@ -313,17 +389,20 @@ export function buildViewModel(id: FpsWeaponId, skin: FpsAkSkin = "classica", te
     }).catch((error) => console.warn(`Modelo da arma ${id} indisponível.`, error));
   }
 
-  // As duas mãos seguram a arma — direita no punho, esquerda no guarda-mão — e cada uma leva
-  // o seu antebraço, apontado pelo pulso da própria pose.
+  // As duas mãos seguram a arma — direita no punho, esquerda no guarda-mão — e de cada pulso
+  // sai o braço até o ombro. Mãos e braços são filhos da arma, para acompanharem o coice e a
+  // engatilhada juntos; por isso o ombro, que é do corpo, é convertido para o espaço dela.
+  weapon.updateMatrix();
+  const toWeaponSpace = new THREE.Matrix4().copy(weapon.matrix).invert();
   let leftHand: THREE.Object3D | undefined;
   let leftArm: THREE.Object3D | undefined;
   loadGlb(HANDS_URL).then((hands) => {
     const right = placeHand(hands, setup.right, false);
-    weapon.add(right.holder, buildForearm(right.wrist, setup.right, team));
+    weapon.add(right.holder, buildArm(right.wrist, right.out, "right", team, toWeaponSpace));
     if (!setup.left) return;
     const left = placeHand(hands, setup.left, true);
     leftHand = left.holder;
-    leftArm = buildForearm(left.wrist, setup.left, team);
+    leftArm = buildArm(left.wrist, left.out, "left", team, toWeaponSpace);
     weapon.add(leftHand, leftArm);
   }).catch((error) => console.warn("Modelo das mãos indisponível.", error));
 

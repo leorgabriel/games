@@ -62,12 +62,16 @@ const POSE = {
  * Creator (CC_Base_R_Upperarm, CC_Base_L_Thigh...) e o do Mixamo (mixamorigRightArm,
  * mixamorigLeftUpLeg...). Clavícula e ombro ficam no tronco: girar o braço a partir dali
  * deformaria a gola.
+ *
+ * A perna é duas peças, coxa e canela, porque sem joelho não há como andar: girando a perna
+ * inteira no quadril, o pé sobe 24 cm do chão num passo normal e o soldado parece flutuar.
  */
 export function bodyPart(boneName) {
   const name = boneName.toLowerCase();
   const side = /(^|[^a-z])l([^a-z]|$)|left/.test(name) ? "L" : /(^|[^a-z])r([^a-z]|$)|right/.test(name) ? "R" : "";
   if (/head|neck|facial|eye|teeth|tongue|jaw/.test(name)) return "head";
-  if (/thigh|calf|foot|toe|leg|knee/.test(name)) return side ? `leg${side}` : "torso";
+  if (/thigh|upleg/.test(name)) return side ? `leg${side}` : "torso";
+  if (/calf|shin|knee|foot|toe|leg/.test(name)) return side ? `shin${side}` : "torso";
   if (/clavicle|shoulder|breast/.test(name)) return "torso";
   if (/arm|hand|elbow|index|mid|ring|pinky|thumb/.test(name)) return side ? `arm${side}` : "torso";
   return "torso";
@@ -146,10 +150,16 @@ try {
     // Linha do quadril, no espaço do arquivo: a pele destes modelos é torta (boa parte de uma
     // coxa é dominada pelo osso da pelve, que é tronco), então o que está abaixo dela vale
     // como perna, do lado da coxa mais próxima.
+    const at = (node) => new THREE.Vector3().setFromMatrixPosition(node.matrixWorld);
     const hips = ["legL", "legR"].map((part) => roots.get(part)?.node)
       .filter(Boolean)
-      .map((node) => ({ part: bodyPart(node.name), at: new THREE.Vector3().setFromMatrixPosition(node.matrixWorld) }));
+      .map((node) => ({ part: bodyPart(node.name), at: at(node) }));
     const hipLine = hips.length === 2 ? (hips[0].at.y + hips[1].at.y) / 2 : -Infinity;
+    // Linha do joelho, por lado: o que estiver abaixo dela é canela.
+    const kneeLine = Object.fromEntries(["L", "R"].map((side) => {
+      const node = roots.get(`shin${side}`)?.node;
+      return [`leg${side}`, node ? at(node).y : -Infinity];
+    }));
 
     // ---------- malha congelada, cortada por material e por parte do corpo ----------
     // Cada pedaço é `material|parte`. O triângulo inteiro vai para a parte da maioria dos seus
@@ -194,10 +204,11 @@ try {
           // modelos o osso da coxa direita domina até acima do quadril e o da esquerda não,
           // o que faria uma perna girar de um ponto e a outra de outro. Abaixo da linha, perna
           // (a mais perto no eixo X); acima dela, tronco.
-          const leg = vertexPart[i] === "legL" || vertexPart[i] === "legR";
+          const leg = /^(leg|shin)[LR]$/.test(vertexPart[i]);
           if (baked[i * 3 + 1] < hipLine) {
-            vertexPart[i] = hips.reduce((best, hip) =>
+            const lado = hips.reduce((best, hip) =>
               Math.abs(baked[i * 3] - hip.at.x) < Math.abs(baked[i * 3] - best.at.x) ? hip : best).part;
+            vertexPart[i] = baked[i * 3 + 1] < kneeLine[lado] ? `shin${lado.slice(-1)}` : lado;
           } else if (leg) vertexPart[i] = "torso";
         }
       }

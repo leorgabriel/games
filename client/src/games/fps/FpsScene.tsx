@@ -10,7 +10,7 @@ import { FpsSync } from "./FpsSync";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { ACTION_TIMING, buildAvatarWeapon, buildViewModel, preloadWeapons, setWeaponEnvironment, type AvatarWeapon, type ViewModel } from "./weaponModels";
-import { instantiateCharacter, loadCharacter, poseCharacter, preloadCharacters, TEAM_COLOR, type CharacterRig } from "./characterModel";
+import { instantiateCharacter, loadCharacter, poseCharacter, preloadCharacters, STRIDE_PER_METER, TEAM_COLOR, type CharacterRig } from "./characterModel";
 import { FpsAudio } from "./FpsAudio";
 import { lockPointer } from "./pointerLock";
 import { qualityPreset, radiansPerCount, type FpsSettings } from "./fpsSettings";
@@ -874,7 +874,7 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
         }
 
         // Passada: a fase avança com o caminho andado, então a perna não corre no lugar.
-        if (pose.alive && !entry.airborne) entry.stride += travelled * 3.1;
+        if (pose.alive && !entry.airborne) entry.stride += travelled * STRIDE_PER_METER;
         const held = holding ? weapons.get(holding) : undefined;
         const flash = held?.userData.flash;
         if (flash) flash.visible = now < entry.flashUntil;
