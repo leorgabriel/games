@@ -1,9 +1,13 @@
-import { ACTIVE_MAP } from "../shared/map.js";
+import { ACTIVE_MAP, type FpsMap, type FpsSpawn, type FpsTeam } from "../shared/map.js";
 import { eyeHeight, raycastPlayer, slabDistance, HIT_MULTIPLIERS, type FpsHitRegion } from "../shared/hitboxes.js";
-import { horizontalSpeed, initialBody, stepBody, type FpsBody } from "../shared/movement.js";
+import { boxesAlongSegment } from "../shared/mapIndex.js";
+import { FPS_MAX_PITCH, horizontalSpeed, initialBody, stepBody, type FpsBody } from "../shared/movement.js";
 import { inaccuracy, nextShotIndex, recoilAt, spreadOffset } from "../shared/recoil.js";
 import type { FpsAmmoState, FpsCombatEvent, FpsCombatAction, FpsInputPacket, FpsPlayer, FpsSnapshot } from "../shared/types.js";
 import { applyArmor, FPS_ARMOR, FPS_DEFAULT_LOADOUT, FPS_WEAPONS, loadoutWeapons, normalizeLoadout, type FpsLoadout, type FpsWeaponId } from "../shared/weapons.js";
+
+/** Folga sobre o limite do cliente para arredondamentos na rede. */
+const PITCH_LIMIT = FPS_MAX_PITCH + .01;
 
 export type FpsHistorySample = { at: number; x: number; y: number; z: number; yaw: number; crouched: boolean };
 
@@ -26,9 +30,11 @@ export type FpsActor = {
   scopeLevel: number;
   reloadUntil: number;
   history: FpsHistorySample[];
+  team: FpsTeam;
   event?: FpsCombatEvent; eventId: number; lastCombatSeq: number;
 };
-export type FpsWorld = { tick: number; actors: Map<string, FpsActor> };
+/** O mundo carrega o mapa da sala: colisão, linhas de tiro e renascimentos usam este. */
+export type FpsWorld = { tick: number; actors: Map<string, FpsActor>; map: FpsMap };
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
@@ -40,22 +46,29 @@ function freshAmmo(loadout: FpsLoadout): FpsAmmoState {
   return Object.fromEntries(entries) as FpsAmmoState;
 }
 
-export function chooseFpsSpawn(world: FpsWorld, actor: FpsActor): { x: number; z: number; yaw: number } {
-  const opponents = [...world.actors.values()].filter((other) => other !== actor && other.alive);
-  return ACTIVE_MAP.spawns.map((spawn) => ({ spawn, nearest: opponents.length ? Math.min(...opponents.map((other) => Math.hypot(spawn.x - other.body.x, spawn.z - other.body.z))) : Infinity }))
+/** Pontos do time do jogador; um mapa sem pontos daquele time usa todos. */
+export const teamSpawns = (map: FpsMap, team: FpsTeam) => { const own = map.spawns.filter((spawn) => spawn.team === team); return own.length ? own : map.spawns; };
+
+/** Renasce no lado do próprio time, no ponto mais longe dos inimigos vivos. */
+export function chooseFpsSpawn(world: FpsWorld, actor: FpsActor): FpsSpawn {
+  const opponents = [...world.actors.values()].filter((other) => other !== actor && other.alive && other.team !== actor.team);
+  return teamSpawns(world.map, actor.team).map((spawn) => ({ spawn, nearest: opponents.length ? Math.min(...opponents.map((other) => Math.hypot(spawn.x - other.body.x, spawn.z - other.body.z))) : Infinity }))
     .sort((a, b) => b.nearest - a.nearest)[0].spawn;
 }
 
-export function createFpsWorld(players: FpsPlayer[]): FpsWorld {
-  return { tick: 0, actors: new Map(players.map((player, index) => {
-    const spawn = ACTIVE_MAP.spawns[index % ACTIVE_MAP.spawns.length];
+export function createFpsWorld(players: FpsPlayer[], map: FpsMap = ACTIVE_MAP): FpsWorld {
+  const placed: Record<FpsTeam, number> = { ct: 0, tr: 0 };
+  return { tick: 0, map, actors: new Map(players.map((player) => {
+    const team: FpsTeam = player.team ?? "tr";
+    const spots = teamSpawns(map, team);
+    const spawn = spots[placed[team]++ % spots.length];
     const loadout = { ...FPS_DEFAULT_LOADOUT };
-    return [player.id, { id: player.id, body: initialBody(spawn.x, spawn.z), yaw: spawn.yaw, pitch: 0, lastSeq: 0, lastReceivedSeq: 0,
+    return [player.id, { id: player.id, body: initialBody(spawn.x, spawn.z, spawn.y), yaw: spawn.yaw, pitch: 0, lastSeq: 0, lastReceivedSeq: 0,
       queue: [], rateWindowAt: 0, rateCount: 0, walking: false,
       health: 100, armor: FPS_ARMOR.full, helmet: FPS_ARMOR.helmet,
       alive: true, deaths: 0, kills: 0, headshots: 0, shots: 0, hits: 0, protectedUntil: 0,
       weapon: loadout.primary, ammo: freshAmmo(loadout), loadout,
-      shotIndex: 0, lastShotAt: 0, scopeLevel: 0, reloadUntil: 0, history: [], eventId: 0, lastCombatSeq: 0 } satisfies FpsActor];
+      shotIndex: 0, lastShotAt: 0, scopeLevel: 0, reloadUntil: 0, history: [], team, eventId: 0, lastCombatSeq: 0 } satisfies FpsActor];
   })) };
 }
 
@@ -73,7 +86,7 @@ export function queueFpsInput(actor: FpsActor, value: unknown, now = Date.now())
   const input = packet.input;
   if (!Number.isSafeInteger(packet.seq) || packet.seq! < 1 || packet.seq! <= actor.lastReceivedSeq || packet.seq! > 2_000_000_000) return false;
   if (!input || !Number.isFinite(input.forward) || Math.abs(input.forward) > 1 || !Number.isFinite(input.right) || Math.abs(input.right) > 1 ||
-      !Number.isFinite(input.yaw) || Math.abs(input.yaw) > Math.PI + .01 || !Number.isFinite(packet.pitch) || Math.abs(packet.pitch!) > 1.45 ||
+      !Number.isFinite(input.yaw) || Math.abs(input.yaw) > Math.PI + .01 || !Number.isFinite(packet.pitch) || Math.abs(packet.pitch!) > PITCH_LIMIT ||
       typeof input.jump !== "boolean" || typeof input.crouch !== "boolean" || typeof input.walk !== "boolean") return false;
   if (now - actor.rateWindowAt >= 1000) { actor.rateWindowAt = now; actor.rateCount = 0; }
   if (++actor.rateCount > 90 || actor.queue.length >= 30) return false;
@@ -91,7 +104,7 @@ export function advanceFpsWorld(world: FpsWorld, players: FpsPlayer[]): void {
     if (actor && !actor.alive) { actor.queue.length = 0; continue; }
     const packet = actor?.queue.shift();
     if (!actor || !packet) continue;
-    actor.body = stepBody(actor.body, packet.input, ACTIVE_MAP);
+    actor.body = stepBody(actor.body, packet.input, world.map);
     if (actor.protectedUntil && (Math.abs(packet.input.forward) + Math.abs(packet.input.right) > 0)) actor.protectedUntil = 0;
     actor.yaw = packet.input.yaw;
     actor.pitch = packet.pitch;
@@ -114,7 +127,7 @@ function finishReload(actor: FpsActor) {
 
 export function respawnFpsActor(world: FpsWorld, actor: FpsActor, at = Date.now()): void {
   const spawn = chooseFpsSpawn(world, actor);
-  actor.body = initialBody(spawn.x, spawn.z);
+  actor.body = initialBody(spawn.x, spawn.z, spawn.y);
   actor.yaw = spawn.yaw; actor.pitch = 0;
   actor.queue.length = 0;
   actor.health = 100;
@@ -178,7 +191,7 @@ export function combatAction(world: FpsWorld, players: FpsPlayer[], actorId: str
     return true;
   }
 
-  if (!Number.isSafeInteger(action.seq) || !Number.isFinite(action.yaw) || !Number.isFinite(action.pitch) || Math.abs(action.pitch) > 1.45 || !Number.isFinite(action.shotAt)) return false;
+  if (!Number.isSafeInteger(action.seq) || !Number.isFinite(action.yaw) || !Number.isFinite(action.pitch) || Math.abs(action.pitch) > PITCH_LIMIT || !Number.isFinite(action.shotAt)) return false;
   if (action.seq <= actor.lastCombatSeq || action.seq > actor.lastCombatSeq + 1000) return false;
   actor.lastCombatSeq = action.seq;
 
@@ -209,11 +222,12 @@ export function combatAction(world: FpsWorld, players: FpsPlayer[], actorId: str
   for (let pellet = 0; pellet < weapon.pellets; pellet++) {
     const spread = spreadOffset(actorId, shotIndex, pellet, cone);
     const yaw = action.yaw + recoil.yaw + spread.yaw;
-    const pitch = clamp(action.pitch + recoil.pitch + spread.pitch, -1.45, 1.45);
+    const pitch = clamp(action.pitch + recoil.pitch + spread.pitch, -PITCH_LIMIT, PITCH_LIMIT);
     const direction = { x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
 
     let closest = weapon.range;
-    for (const box of ACTIVE_MAP.boxes) {
+    const along = boxesAlongSegment(world.map, origin.x, origin.z, origin.x + direction.x * weapon.range, origin.z + direction.z * weapon.range);
+    for (const box of along) {
       const distance = slabDistance(origin, direction, { x: box.x, y: box.y + box.height / 2, z: box.z },
         { x: box.width / 2, y: box.height / 2, z: box.depth / 2 }, weapon.range);
       if (distance < closest) closest = distance;
@@ -223,7 +237,8 @@ export function combatAction(world: FpsWorld, players: FpsPlayer[], actorId: str
     let region: FpsHitRegion = "chest";
     let targetSample: FpsHistorySample | undefined;
     for (const other of world.actors.values()) {
-      if (other === actor || !other.alive) continue;
+      // Sem fogo amigo: a bala atravessa os companheiros de time.
+      if (other === actor || !other.alive || other.team === actor.team) continue;
       const sample = sampleAt(other, targetAt);
       const hit = raycastPlayer(origin, direction, { x: sample.x, y: sample.y, z: sample.z, yaw: sample.yaw, crouched: sample.crouched }, weapon.range);
       if (!hit || hit.distance >= closest) continue;
@@ -274,7 +289,7 @@ export function fpsSnapshot(world: FpsWorld, players: FpsPlayer[], selfId: strin
       reloadUntil: self.reloadUntil, deaths: self.deaths, kills: self.kills, event: self.event },
     players: players.flatMap((player) => {
       const actor = world.actors.get(player.id);
-      return actor ? [{ id: player.id, name: player.name, color: player.color, connected: player.connected,
+      return actor ? [{ id: player.id, name: player.name, color: player.color, team: actor.team, isBot: player.isBot, connected: player.connected,
         x: actor.body.x, y: actor.body.y, z: actor.body.z, yaw: actor.yaw, pitch: actor.pitch,
         crouched: actor.body.crouched, walking: actor.walking,
         health: actor.health, armor: actor.armor, alive: actor.alive, protectedUntil: actor.protectedUntil,

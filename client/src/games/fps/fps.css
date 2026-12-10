@@ -6,7 +6,7 @@
 .fps-mobile-banner{max-width:620px;margin:16px auto 0;padding:12px 16px;border:1px solid #eac58466;border-radius:9px;background:#eac58417;color:#f2dcae;font-size:13px;line-height:1.5;text-align:center}.fps-combat-notice{position:absolute;z-index:4;top:23%;left:50%;padding:11px 19px;border:1px solid #eac584;border-radius:8px;background:#0a1715dd;color:#fff0c6;font-weight:900;transform:translateX(-50%);animation:fps-combat-in .2s ease-out}@keyframes fps-combat-in{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
 .fps-death-overlay{position:absolute;z-index:4;left:50%;top:40%;display:grid;gap:7px;transform:translate(-50%,-50%);text-align:center;text-shadow:0 2px 12px #000}.fps-death-overlay strong{color:#ff8d7b;font:900 clamp(30px,5vw,54px) "Space Grotesk";letter-spacing:.12em}.fps-death-overlay span{color:#f2ead8;font-size:13px}.fps-health.fps-dead{filter:grayscale(.8);opacity:.55}
 .fps-kill-limit{display:grid;gap:8px;margin:0 0 18px;color:#dfd7c5;font-size:12px;font-weight:700}.fps-kill-limit select{width:100%;padding:12px;border:1px solid #ffffff20;border-radius:8px;background:#0c211b;color:#fff;font:inherit}.fps-kill-feed{position:absolute;z-index:3;top:88px;right:24px;display:grid;gap:5px;text-align:right;color:#f7f0e0;font-size:12px;text-shadow:0 2px 5px #000}.fps-kill-feed div{padding:6px 9px;border-radius:5px;background:#0b1916b8}.fps-kill-feed b{color:#efc06d}
-.fps-countdown{position:absolute;z-index:5;left:50%;top:48%;display:grid;justify-items:center;gap:2px;transform:translate(-50%,-50%);padding:20px 34px;border:1px solid #f0c66b88;border-radius:16px;background:#091512c9;box-shadow:0 12px 50px #0008;backdrop-filter:blur(8px)}.fps-countdown small{color:#f4d48e;font-size:11px;font-weight:800;letter-spacing:.18em}.fps-countdown strong{color:#fff;font:900 clamp(62px,12vw,120px)/1 "Space Grotesk";text-shadow:0 0 30px #f0bf5d77}.fps-scoreboard{position:absolute;z-index:6;left:50%;top:50%;width:min(560px,calc(100vw - 32px));padding:22px;transform:translate(-50%,-50%);border:1px solid #eac58466;border-radius:14px;background:#081714ed;box-shadow:0 16px 60px #0009;backdrop-filter:blur(12px)}.fps-scoreboard h2{margin:0 0 14px;color:#f2c56f;font-size:15px;letter-spacing:.14em}.fps-scoreboard>div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid #ffffff15;font-size:12px}.fps-scoreboard>div span{color:#b6c4bc;text-align:right}.fps-scoreboard>small{display:block;margin-top:10px;color:#9db1a7;text-align:center}
+.fps-countdown{position:absolute;z-index:5;left:50%;top:48%;display:grid;justify-items:center;gap:2px;transform:translate(-50%,-50%);padding:20px 34px;border:1px solid #f0c66b88;border-radius:16px;background:#091512c9;box-shadow:0 12px 50px #0008}.fps-countdown small{color:#f4d48e;font-size:11px;font-weight:800;letter-spacing:.18em}.fps-countdown strong{color:#fff;font:900 clamp(62px,12vw,120px)/1 "Space Grotesk";text-shadow:0 0 30px #f0bf5d77}.fps-scoreboard{position:absolute;z-index:6;left:50%;top:50%;width:min(560px,calc(100vw - 32px));padding:22px;transform:translate(-50%,-50%);border:1px solid #eac58466;border-radius:14px;background:#081714ed;box-shadow:0 16px 60px #0009}.fps-scoreboard h2{margin:0 0 14px;color:#f2c56f;font-size:15px;letter-spacing:.14em}.fps-scoreboard>div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid #ffffff15;font-size:12px}.fps-scoreboard>div span{color:#b6c4bc;text-align:right}.fps-scoreboard>small{display:block;margin-top:10px;color:#9db1a7;text-align:center}
 .fps-results{width:min(820px,calc(100% - 32px));margin:clamp(36px,9vh,100px) auto;padding:clamp(22px,5vw,46px);border:1px solid #dfbd7666;border-radius:18px;background:linear-gradient(145deg,#11271f,#0a1814);box-shadow:0 22px 70px #0005}.fps-results h1{margin:10px 0;color:#fff3d8;font:800 clamp(34px,6vw,58px)/1.05 "Space Grotesk"}.fps-results>p{color:#aebdb5;font-size:13px}.fps-result-table{margin-top:26px;overflow-x:auto}.fps-result-table>div{min-width:620px;display:grid;grid-template-columns:2fr repeat(4,1fr);align-items:center;gap:8px;padding:12px;border-bottom:1px solid #ffffff16;color:#d8e2dc;font-size:13px}.fps-result-table .fps-result-head{color:#d8bc7c;font-size:10px;font-weight:800;letter-spacing:.12em}.fps-result-table .fps-result-winner{background:#e2b85917;color:#ffe2a1}.fps-result-actions{display:flex;justify-content:flex-end;gap:12px;margin-top:24px}.fps-result-actions button{min-height:44px}
 @media(max-width:600px){.fps-game-actions .fps-online{display:none}.fps-kill-feed{top:76px;right:10px;font-size:10px}.fps-result-actions{flex-direction:column}.fps-results{margin:20px auto}.fps-scoreboard{padding:15px}.fps-scoreboard>div{font-size:10px}}.fps-chat-feed{position:absolute;z-index:3;bottom:95px;left:20px;display:grid;gap:4px;max-width:min(420px,55vw);color:#f4eee0;font-size:12px;text-shadow:0 2px 5px #000}.fps-chat-feed div{padding:5px 8px;border-radius:5px;background:#0817149c}.fps-chat-feed b{color:#f2c56f}.fps-chat-input{position:absolute;z-index:8;bottom:88px;left:20px;display:flex;width:min(420px,calc(100% - 40px));gap:7px}.fps-chat-input input{flex:1;min-width:0;padding:12px;border:1px solid #dabe7b88;border-radius:7px;background:#091613ed;color:white;outline:0}.fps-chat-input button{padding:0 14px;border:0;border-radius:7px;background:#d4ad60;color:#142019;font-weight:800}
 .fps-leader-strip{position:absolute;z-index:4;top:82px;left:50%;display:flex;gap:5px;transform:translateX(-50%)}.fps-leader-strip span{display:flex;align-items:center;gap:7px;padding:7px 9px;border:1px solid #ffffff20;border-radius:7px;background:#0b1b18d9;color:#f0e9d8;font-size:10px}.fps-leader-strip i{color:#eac584;font-style:normal}.fps-leader-strip b{color:#fff;font-size:12px}.fps-kill-feed i{color:#9fb7ad;font-size:9px;font-style:normal}.fps-kill-feed div:has(i){border-right:2px solid #e8c378}
@@ -36,10 +36,10 @@
 /* Faixa superior: relógio, líderes e sessão. */
 .fps-hud-top{position:absolute;z-index:4;top:18px;left:24px;right:24px;display:flex;align-items:flex-start;justify-content:space-between;gap:16px;pointer-events:none}
 .fps-hud-top>*{pointer-events:auto}
-.fps-hud-clock{display:grid;gap:1px;padding:7px 13px;border:1px solid #ffffff1c;border-radius:12px;background:#0a1512b8;backdrop-filter:blur(6px)}
+.fps-hud-clock{display:grid;gap:1px;padding:7px 13px;border:1px solid #ffffff1c;border-radius:12px;background:#0a1512e0}
 .fps-hud-clock small{color:#c9bda2;font-size:9px;letter-spacing:.16em}
 .fps-hud-clock strong{color:#f2c56f;font-size:20px;font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:.04em}
-.fps-hud-session{display:flex;align-items:center;gap:10px;padding:7px 12px;border:1px solid #ffffff1c;border-radius:12px;background:#0a1512b8;color:#e8dcc4;font-size:10px;letter-spacing:.06em;backdrop-filter:blur(6px)}
+.fps-hud-session{display:flex;align-items:center;gap:10px;padding:7px 12px;border:1px solid #ffffff1c;border-radius:12px;background:#0a1512e0;color:#e8dcc4;font-size:10px;letter-spacing:.06em}
 .fps-hud-stats{color:#8ee6c8;font-variant-numeric:tabular-nums}
 .fps-hud-session button{padding:4px 9px;border:1px solid #ffffff24;border-radius:8px;background:#14241f;color:#f3ead6;font-size:10px;cursor:pointer}
 .fps-hud-session button:hover{background:#1c3329}
@@ -90,3 +90,80 @@
 .fps-arsenal-preview span{padding:4px 9px;border:1px solid #ffffff1a;border-radius:999px;color:#e8dcc4;font-size:10px;letter-spacing:.08em}
 .fps-room-config{gap:11px}
 .fps-room-config .fps-options{margin:0}
+.fps-number{width:76px;padding:4px 6px;border:1px solid #ffffff26;border-radius:6px;background:#0b1512;color:#f3ead6;font:inherit;text-align:right}
+.fps-pause-menu{max-height:calc(100vh - 32px);overflow-y:auto}
+/* Sem backdrop-filter no HUD de jogo: desfocar o canvas por trás custa uma leitura da tela a cada quadro. */
+.fps-quality-options{display:flex;gap:6px}.fps-quality-options button{flex:1;padding:8px 10px;border:1px solid #ffffff20;border-radius:9px;background:#0e1a17cc;color:#f3ead6;font-size:12px;font-weight:700;cursor:pointer}.fps-quality-options button:hover{background:#172a24}.fps-quality-options button.selected{border-color:#4ade80;background:#16312a}
+/* Vitrine do lobby: soldados CT e TR (sem fundo) dos lados da vista aérea do mapa escolhido. */
+.fps-showcase{display:grid;grid-template-columns:minmax(64px,118px) minmax(0,1fr) minmax(64px,118px);align-items:end;gap:12px;width:min(100%,660px);margin-top:6px}
+.fps-showcase-side{display:grid;justify-items:center;gap:6px;margin:0}
+.fps-showcase-side img,.fps-showcase-side .fps-thumb-loading{width:100%;aspect-ratio:300/520;object-fit:contain;filter:drop-shadow(0 14px 16px #0009)}
+.fps-showcase-side figcaption{font-size:11px;font-weight:900;letter-spacing:.22em}
+.fps-showcase-side.ct figcaption{color:#4b8ff0}.fps-showcase-side.tr figcaption{color:#f08a2c}
+.fps-map-preview{position:relative;overflow:hidden;aspect-ratio:720/430;border:1px solid #d9ba7855;border-radius:16px;background:radial-gradient(circle at 50% 45%,#40564a 0,#16261f 70%);box-shadow:0 22px 40px #0007}
+.fps-map-preview img,.fps-map-preview .fps-thumb-loading{display:block;width:100%;height:100%;object-fit:cover}
+.fps-map-preview span{position:absolute;bottom:12px;left:16px;color:#fff1cf;font-size:11px;font-weight:900;letter-spacing:.18em;text-shadow:0 1px 6px #000}
+.fps-thumb-loading{display:block;border-radius:8px;background:linear-gradient(100deg,#ffffff06 30%,#ffffff16 50%,#ffffff06 70%) 0 0/200% 100%;animation:fps-thumb-shimmer 1.4s linear infinite}
+@keyframes fps-thumb-shimmer{to{background-position:-200% 0}}
+img.fps-map-mini,span.fps-map-mini{width:68px;height:40px;object-fit:cover;padding:0;background:#16261f}
+.fps-loadout-group .fps-weapon-thumb{width:100%;height:40px;object-fit:contain}
+.fps-arsenal-preview span{display:inline-flex;align-items:center;gap:6px}
+.fps-arsenal-preview span img,.fps-arsenal-preview span .fps-thumb-loading{width:58px;height:22px;object-fit:contain}
+@media(max-width:540px){.fps-showcase{grid-template-columns:52px minmax(0,1fr) 52px;gap:6px}}
+.fps-map-choice{color:#f3ead6;text-align:left}
+.fps-showcase{grid-template-columns:minmax(80px,150px) minmax(0,1fr) minmax(80px,150px)}
+
+/* ---------- times CT (azul) x TR (laranja) ---------- */
+:root{--fps-ct:#4b8ff0;--fps-tr:#f08a2c}
+.fps-team-strip{display:flex;align-items:center;gap:6px}
+.fps-team-strip span{display:flex;align-items:center;gap:9px;min-width:86px;padding:6px 12px;border:1px solid #ffffff20;border-radius:8px;background:#0b1b18d9}
+.fps-team-strip span.fps-team-tr{justify-content:flex-end}
+.fps-team-strip i{font:800 11px "Space Grotesk";font-style:normal;letter-spacing:.08em}
+.fps-team-strip b{color:#fff;font:900 24px/1 "Space Grotesk"}
+.fps-team-strip .fps-team-ct{border-bottom:3px solid var(--fps-ct)}.fps-team-strip .fps-team-ct i{color:var(--fps-ct)}
+.fps-team-strip .fps-team-tr{border-bottom:3px solid var(--fps-tr)}.fps-team-strip .fps-team-tr i{color:var(--fps-tr)}
+.fps-team-strip span.mine{box-shadow:0 0 0 1px #ffffff55 inset}
+.fps-team-strip em{color:#d9cfb8;font-size:10px;font-style:normal;font-weight:700;text-shadow:0 1px 3px #000}
+.fps-feed-hs{color:#ffd36b}
+.fps-kill-feed span{font-weight:800}
+
+/* placar do Tab */
+.fps-scoreboard{width:min(880px,calc(100vw - 32px));padding:18px 20px;display:grid;gap:12px}
+.fps-scoreboard>header{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#c9d6cf;font-size:10px;font-weight:800;letter-spacing:.1em}
+.fps-scoreboard>header strong{color:#fff;font:800 18px "Space Grotesk";letter-spacing:.04em}
+.fps-board-team{display:grid;grid-template-columns:120px 1fr;gap:12px;padding:10px;border:1px solid #ffffff18;border-radius:10px;background:#ffffff06}
+.fps-board-ct{border-left:4px solid var(--fps-ct)}.fps-board-tr{border-left:4px solid var(--fps-tr)}
+.fps-board-team.leading{background:#ffffff0e}
+.fps-board-score{display:grid;align-content:center;justify-items:center;gap:3px;text-align:center}
+.fps-board-score strong{font:900 46px/1 "Space Grotesk"}
+.fps-board-ct .fps-board-score strong,.fps-board-ct .fps-board-score span{color:var(--fps-ct)}
+.fps-board-tr .fps-board-score strong,.fps-board-tr .fps-board-score span{color:var(--fps-tr)}
+.fps-board-score span{font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.fps-board-score small{color:#9db1a7;font-size:10px}
+.fps-board-table{display:grid;align-content:start;gap:2px;font-size:12px}
+.fps-board-head,.fps-board-row{display:grid;grid-template-columns:minmax(120px,1fr) 110px repeat(5,52px);align-items:center;gap:4px;padding:5px 8px;border-radius:5px}
+.fps-board-head{color:#8fa79b;font-size:9px;font-weight:800;letter-spacing:.1em}
+.fps-board-head span:nth-child(n+3),.fps-board-row span:nth-child(n+3){text-align:right}
+.fps-board-row{background:#ffffff07;color:#e6efe9}
+.fps-board-row b{overflow:hidden;font-weight:700;white-space:nowrap;text-overflow:ellipsis}
+.fps-board-row b i{margin-right:6px;padding:1px 4px;border-radius:3px;background:#ffffff1c;color:#b8c7bf;font-size:8px;font-style:normal;letter-spacing:.06em}
+.fps-board-row span:nth-child(2){color:#a9bab1;font-size:10px}
+.fps-board-row.mine{background:#f2c56f22;outline:1px solid #f2c56f55}
+.fps-board-row.dead{opacity:.55}
+.fps-board-empty{padding:8px;color:#8fa79b;font-size:11px}
+.fps-board-foot{color:#9db1a7;font-size:10px;text-align:center}
+@media(max-width:720px){.fps-board-team{grid-template-columns:1fr}.fps-board-head,.fps-board-row{grid-template-columns:1fr repeat(5,40px)}.fps-board-head span:nth-child(2),.fps-board-row span:nth-child(2){display:none}}
+
+/* lobby: escolha de time e de mapa */
+.fps-team-picker{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.fps-team-picker button{display:grid;gap:2px;padding:10px;border:1px solid #ffffff25;border-radius:9px;background:#ffffff08;color:#eef3ef;text-align:left}
+.fps-team-picker b{font:900 18px "Space Grotesk"}
+.fps-team-picker small{color:#a9bdb2;font-size:10px}
+.fps-team-picker .fps-team-ct b{color:var(--fps-ct)}.fps-team-picker .fps-team-tr b{color:var(--fps-tr)}
+.fps-team-picker .fps-team-ct.selected{border-color:var(--fps-ct);background:#4b8ff01f}
+.fps-team-picker .fps-team-tr.selected{border-color:var(--fps-tr);background:#f08a2c1f}
+.fps-map-list{display:grid;gap:7px;margin:18px 0}
+.fps-map-list .fps-map-choice{width:100%;margin:0;cursor:pointer}
+.fps-map-list .fps-map-choice.selected{border-color:#e6c787;background:#e6c78722;box-shadow:0 0 0 1px #e6c78755 inset}
+.fps-result-score{font:800 22px "Space Grotesk"}
+.fps-team-dot{display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;vertical-align:middle}

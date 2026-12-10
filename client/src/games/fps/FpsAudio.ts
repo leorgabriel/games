@@ -10,11 +10,8 @@ type Vec3 = { x: number; y: number; z: number };
 const profiles: Record<FpsWeaponId, { body: number; crack: number; tail: number; gain: number }> = {
   ak47: { body: 110, crack: 2400, tail: 0.34, gain: 1 },
   m4a1: { body: 140, crack: 2900, tail: 0.28, gain: 0.9 },
-  mp5: { body: 170, crack: 3200, tail: 0.2, gain: 0.75 },
   awp: { body: 70, crack: 1800, tail: 0.55, gain: 1.25 },
-  deagle: { body: 95, crack: 2100, tail: 0.4, gain: 1.1 },
-  glock: { body: 180, crack: 3000, tail: 0.18, gain: 0.7 },
-  usp: { body: 160, crack: 2700, tail: 0.22, gain: 0.8 },
+  shotgun: { body: 80, crack: 1500, tail: 0.5, gain: 1.2 },
   knife: { body: 320, crack: 4200, tail: 0.1, gain: 0.5 },
 };
 
@@ -22,7 +19,8 @@ export class FpsAudio {
   private context: AudioContext;
   private noise: AudioBuffer;
 
-  constructor(private readonly volume: () => number) {
+  /** `hrtf`: posicionamento binaural (melhor, mas pesa na CPU); sem ele, panorâmica estéreo simples. */
+  constructor(private readonly volume: () => number, private readonly hrtf = true) {
     this.context = new AudioContext();
     const length = Math.floor(this.context.sampleRate * 0.5);
     this.noise = this.context.createBuffer(1, length, this.context.sampleRate);
@@ -38,16 +36,37 @@ export class FpsAudio {
     if (this.context.state !== "closed") void this.context.close();
   }
 
-  /** Posiciona o ouvinte para o áudio 3D acompanhar a câmera. */
+  private listenerAt = -1;
+  private readonly listenerPose = new Float64Array(6).fill(Number.NaN);
+
+  /**
+   * Posiciona o ouvinte para o áudio 3D acompanhar a câmera.
+   *
+   * Cada gravação em `AudioParam.value` vira um evento na linha do tempo do parâmetro, que só
+   * é consumido quando o áudio processa. Gravar a cada quadro com o contexto suspenso (antes do
+   * primeiro clique, ou quando o navegador segura o áudio) ou mais rápido que o áudio enchia essa
+   * fila sem limite, e cada gravação ficava mais lenta: o FPS caía minuto a minuto. Por isso só
+   * grava com o áudio rodando, no máximo uma vez por bloco de áudio, e só quando a pose mudou.
+   */
   listener(position: Vec3, yaw: number, pitch: number): void {
-    if (this.context.state === "closed") return;
-    const listener = this.context.listener;
-    listener.positionX.value = position.x;
-    listener.positionY.value = position.y;
-    listener.positionZ.value = position.z;
-    listener.forwardX.value = -Math.sin(yaw);
-    listener.forwardY.value = Math.sin(pitch);
-    listener.forwardZ.value = -Math.cos(yaw);
+    const context = this.context;
+    if (context.state !== "running" || context.currentTime === this.listenerAt) return;
+    const pose = this.listenerPose;
+    const next = [position.x, position.y, position.z, -Math.sin(yaw), Math.sin(pitch), -Math.cos(yaw)];
+    let changed = false;
+    for (let index = 0; index < 6; index++) if (!(Math.abs(next[index] - pose[index]) < 1e-3)) { changed = true; break; }
+    if (!changed) return;
+    pose.set(next);
+    this.listenerAt = context.currentTime;
+    const listener = context.listener;
+    if (listener.positionX) {
+      listener.positionX.value = next[0]; listener.positionY.value = next[1]; listener.positionZ.value = next[2];
+      listener.forwardX.value = next[3]; listener.forwardY.value = next[4]; listener.forwardZ.value = next[5];
+    } else {
+      // Firefox não tem os AudioParams do ouvinte; usa a API antiga.
+      listener.setPosition(next[0], next[1], next[2]);
+      listener.setOrientation(next[3], next[4], next[5], 0, 1, 0);
+    }
   }
 
   private ready(): boolean {
@@ -58,7 +77,7 @@ export class FpsAudio {
   private sink(at?: Vec3): AudioNode {
     if (!at) return this.context.destination;
     const panner = this.context.createPanner();
-    panner.panningModel = "HRTF";
+    panner.panningModel = this.hrtf ? "HRTF" : "equalpower";
     panner.distanceModel = "inverse";
     panner.refDistance = 3;
     panner.maxDistance = 70;
@@ -67,6 +86,9 @@ export class FpsAudio {
     panner.positionY.value = at.y;
     panner.positionZ.value = at.z;
     panner.connect(this.context.destination);
+    // Cada som 3D ganha o próprio panner; solto do destino depois do som mais longo (~0,6 s),
+    // para não acumular nós ligados durante a partida.
+    window.setTimeout(() => panner.disconnect(), 1500);
     return panner;
   }
 
@@ -141,6 +163,21 @@ export class FpsAudio {
   }
 
   /** Confirmação de acerto, só para quem atirou. Mais aguda no tiro na cabeça. */
+  /**
+   * Locutor: voz grave e lenta dizendo a frase (síntese de voz do navegador, em inglês).
+   * Em navegador sem síntese de voz, não faz nada. Uma frase por vez: a nova corta a anterior.
+   */
+  announce(text: string): void {
+    const speech = typeof window !== "undefined" ? window.speechSynthesis : undefined;
+    if (!speech || this.volume() <= 0) return;
+    const line = new SpeechSynthesisUtterance(text);
+    const voices = speech.getVoices().filter((voice) => voice.lang.toLowerCase().startsWith("en"));
+    line.voice = voices.find((voice) => /male|david|daniel|george|guy|mark/i.test(voice.name)) ?? voices[0] ?? null;
+    line.lang = "en-US"; line.pitch = 0.35; line.rate = 0.82;
+    line.volume = Math.min(1, this.volume() * 2.4);
+    speech.cancel(); speech.speak(line);
+  }
+
   impact(headshot: boolean): void {
     if (!this.ready()) return;
     this.tone(this.context.destination, { from: headshot ? 1500 : 820, to: headshot ? 1100 : 600, type: "triangle", gain: this.volume() * 0.22, decay: 0.09 });

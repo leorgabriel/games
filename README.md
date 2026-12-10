@@ -45,6 +45,8 @@ Clique na cena para capturar o mouse. `WASD` move, o mouse olha e atira, `Espaç
 
 No menu de pausa dá para ajustar sensibilidade, campo de visão, volume, indicador de FPS/ping e a mira (cor, tamanho, espessura, abertura, ponto central e se ela abre conforme a imprecisão). As preferências ficam salvas neste navegador.
 
+A sensibilidade usa a **escala do CS:GO/CS2** (graus por contagem = sensibilidade × 0,022), então dá para colar o valor que você usa lá. Há multiplicador para a luneta (como `zoom_sensitivity_ratio_mouse`), cálculo de cm por volta e eDPI a partir do DPI do mouse, e **entrada bruta**: o mouse é lido sem a aceleração do Windows, como `m_rawinput 1`, onde o navegador suporta (Chrome e Edge). A arma em primeira pessoa é desenhada com campo de visão fixo de 68° (o `viewmodel_fov` do CS:GO), num passe separado: não deforma com FOV alto e não atravessa paredes. Configurações salvas por versões antigas são convertidas.
+
 ### Movimento
 
 A física reproduz o modelo do GoldSrc, convertida de unidades Half-Life: atrito com piso de velocidade, aceleração separada para solo e ar, e salto de 45 unidades. Disso saem naturalmente o **counter-strafe** (apertar a direção oposta freia quase instantaneamente), o **air-strafe** (girar o mouse no ar junto com a lateral ganha velocidade acima do máximo de solo) e o **bunny hop** (pular ao tocar o chão evita o atrito). Há também subida de degrau de até 18 unidades, que é o que torna as escadas do mapa caminháveis sem pular. Todas as constantes estão em `FPS_PHYSICS`, em [games/fps/shared/movement.ts](games/fps/shared/movement.ts), com o valor original do CS anotado ao lado.
@@ -59,6 +61,10 @@ As hitboxes são sete caixas (cabeça, peito, abdômen, dois braços e duas pern
 
 Primárias AK-47, M4A1, AWP e MP5; secundárias Desert Eagle, Glock-18 e USP; faca sempre no slot 3. A escolha é feita na tela de renascimento (ou no lobby e no menu de pausa) e vale a partir da próxima vida, sem dinheiro. Para rebalancear, edite [games/fps/shared/weapons.ts](games/fps/shared/weapons.ts); para mudar os padrões de spray, [games/fps/shared/recoil.ts](games/fps/shared/recoil.ts).
 
+O arsenal tem quatro armas principais e a faca: AK-74 (com cinco acabamentos escolhidos no menu de pausa em **Configurações**), M4, AWP (modelo de um CheyTac M200, com luneta) e Remington 31 (escopeta de bomba, 9 bagos), mais uma karambit desenhada no próprio código. Os modelos ficam em `client/public/models/fps/` e são gerados a partir de `docs/referencias/` por `npm run build:fps-assets`, que precisa de Python com Pillow: `ak74.glb`, `m4.glb`, `cheytac.glb` e `remington.glb` (armas, cano para -Z e origem no punho), `hands.glb` (a mão que segura a arma; a esquerda é o espelho da direita) e `ct.glb`/`tr.glb` (os soldados de cada time, com os braços já na pose de tiro e cerca de 27 mil e 10 mil triângulos). Só é preciso rodar de novo se os arquivos de origem mudarem. Se um GLB não carregar, a arma some da mão e o soldado vira um boneco de caixas, sem travar o jogo.
+
+A partida é mata-mata em equipe: contraterroristas (azul) contra terroristas (laranja). Cada time nasce do seu lado, não há fogo amigo, e o limite de abates vale para a soma do time. Quem entra na sala vai para o time com menos gente (dá para trocar no lobby) e os bots completam o time menor. Segure **Tab** para ver o placar dos dois times. Os bots patrulham o mapa, trocam de lado entre rajadas, procuram cobertura com pouca vida ou recarregando, vão atrás de tiros que ouvem e da última posição em que viram o inimigo. Um tiro na cabeça que mata dispara o anúncio "Headshot!" (voz sintetizada pelo navegador; dá para desligar nas configurações).
+
 ### Áudio
 
 Os sons são sintetizados em camadas na Web Audio API, sem arquivos externos: cada tiro combina estalo, corpo e cauda, e cada arma tem seu timbre. **Os passos são ouvidos pelos outros jogadores**, posicionados no espaço e com volume conforme a velocidade — andar de `Shift` fica silencioso. Dá para jogar de ouvido, como no original.
@@ -66,6 +72,10 @@ Os sons são sintetizados em camadas na Web Audio API, sem arquivos externos: ca
 ### Mapa e bots
 
 O mapa **Duna** tem corredor central com passagem estreita, um corredor longo a leste, um túnel coberto a oeste e dois pátios com plataformas acessíveis por escada. Fica em [games/fps/shared/map.ts](games/fps/shared/map.ts), junto dos pontos de surgimento e dos caminhos de navegação dos bots.
+
+O **Mirante** vem de um modelo low-poly de licença livre de royalties (`docs/referencias/mapa/Map1`): praça alta com árvores, ruas mais baixas, escadas, túneis e vários níveis. TR nasce ao norte e CT a sudoeste. O visual é a malha original (`client/public/models/fps/mirante.glb`); a colisão é essa malha voxelizada em 20 cm e fundida em cerca de 2.700 caixas, com paredes invisíveis no vazio em volta. Os pontos de surgimento (com a altura do piso) e a rota dos bots saem de uma busca de caminho nos pisos andáveis. Tudo isso é gerado por `node scripts/games/fps/assets/build-map-mirante.mjs` em [games/fps/shared/maps/mirante.ts](games/fps/shared/maps/mirante.ts). Um índice espacial ([games/fps/shared/mapIndex.ts](games/fps/shared/mapIndex.ts)) faz movimento, tiros e linhas de visão olharem só as caixas por perto: com 10 bots, o tick do servidor fica em cerca de 0,2 ms.
+
+No lobby, clicar num mapa mostra a vista aérea dele, entre os soldados CT e TR, e cada arma aparece com a sua imagem. As imagens são renderizadas no navegador a partir dos mesmos modelos do jogo, com fundo transparente ([client/src/games/fps/thumbnails.ts](client/src/games/fps/thumbnails.ts)).
 
 Os bots usam no servidor as mesmas rotinas de movimento, colisão, munição e tiro dos jogadores. A dificuldade ajusta tempo de reação, erro de mira, tamanho da rajada, alcance de engajamento e quanto o bot compensa o padrão de recuo; cada nível também tem seu próprio loadout. Eles freiam antes de abrir fogo e avançam em vez de desperdiçar o pente em alvo longe demais. Medida em banco determinístico, a precisão fica em torno de 45% / 93% / 98% a 8 metros e 5% / 31% / 65% a 20 metros, do fácil ao difícil.
 

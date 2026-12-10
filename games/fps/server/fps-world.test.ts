@@ -4,7 +4,7 @@ import type { FpsInputPacket, FpsPlayer } from "../shared/types";
 import { advanceFpsWorld, createFpsWorld, fpsSnapshot, queueFpsInput } from "./fps-world";
 
 const players = (count: number): FpsPlayer[] => Array.from({ length: count }, (_, index) => ({ id: `id-${index}`, token: `secret-${index}`, name: `Jogador ${index}`,
-  ready: true, connected: true, color: "#ffffff" }));
+  ready: true, connected: true, color: "#ffffff", team: index % 2 ? "tr" as const : "ct" as const }));
 const packet = (seq: number): FpsInputPacket => ({ seq, input: { forward: 1, right: 0, yaw: 0, jump: false, crouch: false, walk: false }, pitch: 0 });
 
 describe("mundo FPS autoritativo", () => {

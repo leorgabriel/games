@@ -1,4 +1,8 @@
-export type FpsMapId = "duna";
+import { miranteMap } from "./maps/mirante.js";
+
+export type FpsMapId = "duna" | "vila" | "mirante";
+export type FpsTeam = "ct" | "tr";
+export const FPS_TEAMS: FpsTeam[] = ["ct", "tr"];
 
 export type FpsBox = {
   x: number;
@@ -7,16 +11,24 @@ export type FpsBox = {
   width: number;
   height: number;
   depth: number;
-  material: "sand" | "stone" | "clay" | "wood";
+  /** "clip" colide mas não é desenhada (as paredes invisíveis em volta de um mapa com modelo próprio). */
+  material: "sand" | "stone" | "clay" | "wood" | "sandstone" | "plaster" | "door" | "clip";
 };
+
+/** `y` é a altura do piso; sem ela o ponto fica no chão (0). */
+export type FpsSpawn = { x: number; y?: number; z: number; yaw: number; team: FpsTeam };
+export type FpsWaypoint = { x: number; y?: number; z: number };
 
 export type FpsMap = {
   id: FpsMapId;
   name: string;
   halfSize: number;
   boxes: FpsBox[];
-  spawns: { x: number; z: number; yaw: number }[];
-  waypoints: { x: number; z: number }[];
+  /** Cada time nasce do seu lado: CT a uma ponta do mapa, TR na outra. */
+  spawns: FpsSpawn[];
+  waypoints: FpsWaypoint[];
+  /** GLB com o visual do mapa. Quando existe, o cliente desenha o modelo e não as caixas. */
+  model?: string;
 };
 
 const box = (x: number, z: number, width: number, depth: number, height: number, material: FpsBox["material"], y = 0): FpsBox => ({ x, y, z, width, depth, height, material });
@@ -26,8 +38,7 @@ const stairs = (x: number, z: number, depth: number, material: FpsBox["material"
   [0.45, 0.9, 1.35].map((height, index) => box(x + facing * index * 1.4, z, 1.4, depth, height, material));
 
 /**
- * Duna — mapa inspirado na arquitetura dos mapas de deserto do Counter-Strike:
- * um corredor central (mid) com passagem estreita no meio, um corredor longo a leste,
+ * Duna — mapa de deserto com um corredor central (mid) com passagem estreita no meio, um corredor longo a leste,
  * um túnel coberto a oeste e dois pátios com plataformas acessíveis por escada.
  *
  * Geometria só de caixas alinhadas aos eixos, como o resto do motor espera. As escadas
@@ -89,23 +100,119 @@ export const dunaMap: FpsMap = {
     box(14, -14, 2.6, 2.6, 0.9, "wood"), box(-14, 14, 2.6, 2.6, 0.9, "wood"),
     box(40, 8, 3, 3, 1.35, "stone"), box(-40, -8, 3, 3, 1.35, "stone"),
   ],
-  spawns: [
+  // Terroristas a sudoeste, contraterroristas a nordeste; os do meio seguem o lado em que estão.
+  spawns: ([
     { x: -36, z: 38, yaw: -2.4 }, { x: -30, z: 40, yaw: -2.2 }, { x: -40, z: 30, yaw: -2.6 },
     { x: 36, z: -38, yaw: 0.7 }, { x: 30, z: -40, yaw: 0.9 }, { x: 40, z: -30, yaw: 0.5 },
     { x: 30, z: -24, yaw: 1.2 }, { x: -30, z: 24, yaw: -1.9 },
     { x: 0, z: -22, yaw: 3.14 }, { x: 0, z: 22, yaw: 0 },
     { x: 27, z: 30, yaw: 2.4 }, { x: -27, z: -30, yaw: -0.7 },
     { x: 41, z: 20, yaw: 2.9 }, { x: -41, z: -20, yaw: -0.2 },
-  ],
+  ] as const).map((spawn) => ({ ...spawn, team: spawn.x - spawn.z > 0 ? "ct" as const : "tr" as const })),
+  // Rota dos bots, conferida trecho a trecho (caminho reto livre na altura do joelho):
+  // base TR, oeste, pátio B (com desvio ao canto sudoeste), mid pela passagem estreita,
+  // contorno a leste até a base CT e volta pelo leste e pelo sul. Pontos repetidos são o retorno.
   waypoints: [
-    { x: -34, z: 38 }, { x: -26, z: 23 }, { x: -26, z: 6 }, { x: -24, z: -2 },
-    { x: -26, z: -24 }, { x: -12, z: -30 }, { x: 0, z: -22 }, { x: 0, z: -8 },
-    { x: 0, z: 8 }, { x: 0, z: 22 }, { x: 14, z: 30 }, { x: 27, z: 30 },
-    { x: 27, z: 12 }, { x: 30, z: -2 }, { x: 30, z: -22 }, { x: 36, z: -36 },
+    { x: -34, z: 39 }, { x: -41, z: 39 }, { x: -41, z: 30 }, { x: -38, z: 8 }, { x: -37, z: -3.5 }, { x: -24, z: -3.5 },
+    { x: -19, z: -12 }, { x: -19, z: -24 }, { x: -30, z: -31 }, { x: -41, z: -30 }, { x: -30, z: -31 }, { x: -12, z: -30 },
+    { x: -5, z: -31 }, { x: -4, z: -24 }, { x: 0, z: -8 }, { x: 3.5, z: -3 }, { x: 3.5, z: 3 }, { x: 0, z: 8 },
+    { x: 4, z: 24 }, { x: 4, z: 31 }, { x: 14, z: 31 }, { x: 14, z: 4 }, { x: 27, z: 4 }, { x: 40, z: -2 },
+    { x: 42, z: -20 }, { x: 40, z: -30 }, { x: 41, z: -38 }, { x: 36, z: -38 }, { x: 41, z: -38 }, { x: 40, z: -30 },
+    { x: 42, z: -20 }, { x: 40, z: -2 }, { x: 27, z: 4 }, { x: 14, z: 4 }, { x: 14, z: 31 }, { x: 0, z: 31 },
+    { x: -12, z: 38 }, { x: -19, z: 38 },
   ],
 };
 
-export const fpsMaps = { duna: dunaMap } as const;
+const arch = (x: number, z: number, width: number, depth: number, along: "x" | "z"): FpsBox[] => {
+  // Dois pilares e uma verga a 3,4 m: passa-se por baixo, como nos portões de vila.
+  const pillar = 1.2;
+  return along === "x"
+    ? [box(x - width / 2 + pillar / 2, z, pillar, depth, 5, "sandstone"), box(x + width / 2 - pillar / 2, z, pillar, depth, 5, "sandstone"), box(x, z, width, depth, 1.2, "sandstone", 3.4)]
+    : [box(x, z - width / 2 + pillar / 2, depth, pillar, 5, "sandstone"), box(x, z + width / 2 - pillar / 2, depth, pillar, 5, "sandstone"), box(x, z, depth, width, 1.2, "sandstone", 3.4)];
+};
 
-/** Mapa em uso. Centraliza a troca: o resto do código importa só isto. */
+/**
+ * Vila — cidadezinha de deserto, planta própria. TR nasce ao sul, CT ao norte.
+ * Três rotas ligam os lados: o corredor longo a leste (com portão de madeira), a rua do meio
+ * (com portas duplas no centro) e o túnel coberto a oeste. Dois pátios de objetivo:
+ * A a nordeste, com plataforma, e B a noroeste, com plataforma no canto. Do meio saem dois
+ * atalhos: um para A (leste) e outro para B (oeste).
+ * Tudo em caixas alinhadas aos eixos; degraus menores que FPS_PHYSICS.stepSize.
+ */
+export const vilaMap: FpsMap = {
+  id: "vila",
+  name: "Vila",
+  halfSize: 48,
+  boxes: [
+    // --- muralha externa ---
+    box(0, -48, 96, 2, 8, "sandstone"), box(0, 48, 96, 2, 8, "sandstone"),
+    box(-48, 0, 2, 96, 8, "sandstone"), box(48, 0, 2, 96, 8, "sandstone"),
+
+    // --- quarteirões maciços entre as rotas ---
+    box(-19.6, 12.5, 26, 34, 7, "plaster"),   // entre o túnel e o meio
+    box(19.5, 12, 26, 41, 7, "plaster"),      // entre o meio e o longo
+    box(-11.5, -21.4, 10, 16, 7, "plaster"),  // entre o meio e B
+    box(11.6, -25.4, 10, 9, 7, "plaster"),    // entre o meio e A
+
+    // --- rua do meio, com portas duplas no centro ---
+    box(-6, 12, 1.5, 36, 6, "plaster"), box(-6, -20, 1.5, 16, 6, "plaster"),   // vão z -12..-6 para B
+    box(6, 10, 1.5, 40, 6, "plaster"), box(6, -24, 1.5, 8, 6, "plaster"),      // vão z -20..-10 para A
+    box(-3.1, 8, 4.25, 0.4, 3.4, "door"), box(3.1, 8, 4.25, 0.4, 3.4, "door"), // portas, fresta de 2 m
+    box(0, 8, 10.5, 0.8, 1.2, "sandstone", 3.4),                               // verga das portas
+    box(-3, 20, 2, 2, 1, "wood"), box(-3, -2, 2.5, 2.5, 1.1, "wood"), box(3.2, -24, 2.4, 2.4, 1.6, "wood"),
+
+    // --- atalho do meio para A ---
+    box(12, -20.75, 12, 1.5, 6, "plaster"), box(19.5, -9.25, 27, 1.5, 6, "plaster"),
+    // --- atalho do meio para B ---
+    box(-12, -12.75, 12, 1.5, 6, "plaster"), box(-20, -5.25, 28, 1.5, 6, "plaster"),
+
+    // --- corredor longo (leste), do sul até A, com portão de madeira ---
+    box(33, 12.5, 1.5, 43, 6, "plaster"),                                      // z -9..34; vão ao sul para o TR
+    box(37.5, 20, 4, 0.4, 3.4, "door"), box(43.5, 20, 4, 0.4, 3.4, "door"),    // portão, fresta de 2 m
+    box(40.4, 20, 13.2, 0.8, 1.2, "sandstone", 3.4),
+    box(44.5, 2, 3, 3, 1.5, "wood"), box(36.5, -3, 3, 3, 1, "wood"), box(45, 32, 2.5, 2.5, 1.2, "wood"),
+
+    // --- pátio A (nordeste) ---
+    box(17.25, -25.4, 1.5, 9.3, 6, "plaster"),                                 // muro oeste; aberto ao CT ao sul dele
+    box(36, -38, 14, 12, 1.35, "sandstone"), ...stairs(27.6, -38, 12, "sandstone"),
+    box(26, -30, 3, 3, 1.5, "wood"), box(30.5, -18.5, 2.6, 2.6, 1, "wood"), box(44, -24, 3, 3, 1.5, "wood"),
+    box(40, -14, 2.4, 2.4, 0.9, "wood"),
+
+    // --- túnel coberto (oeste), do sul até B ---
+    box(-33.25, 14.4, 1.5, 39, 5, "clay"),                                     // z -5..34; vão ao sul para o TR
+    box(-40.6, 18, 13.5, 26, 1, "stone", 3.4),                                 // teto
+    box(-44, 12, 2.5, 2.5, 1, "wood"), box(-36, 26, 2.2, 2.2, 1.2, "wood"),
+
+    // --- pátio B (noroeste) ---
+    box(-17.25, -21.4, 1.5, 17.3, 6, "plaster"),                               // muro leste; aberto ao CT ao sul dele
+    box(-42, -42, 10, 8, 1.35, "sandstone"), ...stairs(-34.2, -42, 8, "sandstone", -1),
+    box(-28, -22, 3, 3, 1.5, "wood"), box(-26, -44, 2.6, 2.6, 1, "wood"), box(-44, -24, 3, 3, 1.2, "wood"),
+
+    // --- base CT (norte) e base TR (sul) ---
+    box(-11.5, -31, 11, 1.5, 5, "plaster"), box(11.5, -31, 11, 1.5, 5, "plaster"),
+    box(0, -44.5, 6, 1.5, 2, "sandstone"),
+    box(0, 44, 6, 1.5, 2, "sandstone"), box(12, 38, 3, 3, 1.2, "wood"), box(-14, 44, 4, 2, 1.6, "wood"),
+
+    // --- arcos de entrada das rotas (decoram e dão cobertura) ---
+    ...arch(-40.6, 36, 13.5, 1.2, "x"),  // boca do túnel
+    ...arch(40.4, 36, 13.2, 1.2, "x"),   // boca do longo
+  ],
+  spawns: [
+    ...[[-6, 42], [6, 42], [-18, 42], [18, 42], [0, 38], [-26, 44], [26, 44]].map(([x, z]) => ({ x, z, yaw: 0, team: "tr" as const })),
+    ...[[-8, -42], [8, -42], [-4, -38], [4, -38], [-14, -40], [14, -40], [0, -36]].map(([x, z]) => ({ x, z, yaw: Math.PI, team: "ct" as const })),
+  ],
+  // Um circuito fechado: base TR, longo, A, base CT, B, túnel, meio e atalho de A de volta ao longo.
+  waypoints: [
+    { x: 0, z: 40 }, { x: 40.5, z: 40 }, { x: 40.5, z: 14 }, { x: 40.5, z: -8 }, { x: 25, z: -16 },
+    { x: 22, z: -36 }, { x: 0, z: -40 }, { x: -22, z: -38 }, { x: -36, z: -30 }, { x: -40, z: -6 },
+    { x: -40, z: 38 }, { x: -12, z: 40 }, { x: 0, z: 28 }, { x: 0, z: 4 }, { x: 0, z: -14 },
+    { x: 12, z: -15 }, { x: 25, z: -16 }, { x: 40.5, z: -8 }, { x: 40.5, z: 14 }, { x: 40.5, z: 40 },
+  ],
+};
+
+export const fpsMaps: Record<FpsMapId, FpsMap> = { duna: dunaMap, vila: vilaMap, mirante: miranteMap };
+export const FPS_MAP_IDS = Object.keys(fpsMaps) as FpsMapId[];
+export const fpsMap = (id: unknown): FpsMap => fpsMaps[id as FpsMapId] ?? dunaMap;
+
+/** Mapa padrão (testes e ferramentas); a partida usa o mapa escolhido na sala. */
 export const ACTIVE_MAP: FpsMap = dunaMap;

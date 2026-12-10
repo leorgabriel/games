@@ -5,8 +5,8 @@ import { advanceFpsWorld, createFpsWorld } from "./fps-world.js";
 import { advanceFpsBots, botLoadout, createFpsBotBrains, fpsHasLineOfSight } from "./fps-bots.js";
 
 const players: FpsPlayer[] = [
-  { id: "alvo", token: "h", name: "Humano", ready: true, connected: true, color: "#fff" },
-  { id: "bot", token: "b", name: "Bot 1", ready: true, connected: true, color: "#aaa", isBot: true },
+  { id: "alvo", token: "h", name: "Humano", ready: true, connected: true, color: "#fff", team: "ct" },
+  { id: "bot", token: "b", name: "Bot 1", ready: true, connected: true, color: "#aaa", team: "tr", isBot: true },
 ];
 
 /** Posiciona os dois atores e devolve o mundo pronto. */
@@ -59,7 +59,7 @@ describe("IA de bots FPS", () => {
   });
 
   it("cada dificuldade recebe um loadout coerente", () => {
-    expect(botLoadout("facil").primary).toBe("mp5");
+    expect(botLoadout("facil").primary).toBe("m4a1");
     expect(botLoadout("dificil").primary).toBe("ak47");
     expect(botLoadout("medio").primary).toBe("m4a1");
     // Devolve uma cópia, para um bot não alterar a tabela de dificuldade.
@@ -115,5 +115,27 @@ describe("IA de bots FPS", () => {
     // Mais longe todos erram mais: ninguém vira atirador perfeito à distância.
     expect(bench("dificil", 35)).toBeLessThan(media.dificil);
     expect(media.dificil).toBeLessThan(perto.dificil);
+  });
+
+  it("com pouca vida procura um ponto fora da vista do inimigo", () => {
+    const { world, botActor, humanActor, brains } = arena([-36, 38], [-30, 38]);
+    botActor.health = 20;
+    advanceFpsBots(world, players, brains, "medio", 1000);
+    const brain = brains.get("bot")!;
+    expect(brain.mode).toBe("cover");
+    const eye = { x: humanActor.body.x, y: 1.6, z: humanActor.body.z };
+    expect(fpsHasLineOfSight(eye, { x: brain.cover!.x, y: 1, z: brain.cover!.z })).toBe(false);
+  });
+
+  it("ouve um tiro atrás da parede e vai investigar", () => {
+    const { world, botActor, humanActor, brains } = arena([-20, 16], [0, 16]);
+    humanActor.lastShotAt = 1000;
+    advanceFpsBots(world, players, brains, "medio", 1100);
+    expect(brains.get("bot")!.mode).toBe("hunt");
+    const command = botActor.queue.at(-1)!;
+    expect(command.input.forward).toBeGreaterThan(0);
+    // Olha para o lado de onde veio o tiro (leste, yaw = -90°).
+    expect(Math.abs(command.input.yaw + Math.PI / 2)).toBeLessThan(.2);
+    expect(botActor.shots).toBe(0);
   });
 });

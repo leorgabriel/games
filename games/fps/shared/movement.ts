@@ -1,4 +1,8 @@
 import type { FpsMap, FpsBox } from "./map.js";
+import { mapNear } from "./mapIndex.js";
+
+/** Olhar para cima/baixo vai até 89°, como `cl_pitchup`/`cl_pitchdown` do Source. */
+export const FPS_MAX_PITCH = 89 * Math.PI / 180;
 
 /**
  * Constantes do movimento do Counter-Strike 1.6, convertidas de unidades Half-Life
@@ -29,8 +33,9 @@ export const FPS_PHYSICS = {
 export type FpsInput = { forward: number; right: number; yaw: number; jump: boolean; crouch: boolean; walk: boolean };
 export type FpsBody = { x: number; y: number; z: number; vx: number; vy: number; vz: number; grounded: boolean; crouched: boolean };
 
-export function initialBody(x: number, z: number): FpsBody {
-  return { x, y: 0, z, vx: 0, vy: 0, vz: 0, grounded: true, crouched: false };
+/** `y` é a altura do piso do ponto de surgimento (0 no chão). */
+export function initialBody(x: number, z: number, y = 0): FpsBody {
+  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: true, crouched: false };
 }
 
 function limits(box: FpsBox) {
@@ -120,8 +125,10 @@ function slideHorizontal(body: FpsBody, dx: number, dz: number, height: number, 
  * salto, aceleração, gravidade e por fim colisão com tentativa de subir degrau.
  * A mesma função roda no servidor (autoridade) e no cliente (previsão).
  */
-export function stepBody(body: FpsBody, input: FpsInput, map: FpsMap, dt = FPS_PHYSICS.tickSeconds): FpsBody {
+export function stepBody(body: FpsBody, input: FpsInput, fullMap: FpsMap, dt = FPS_PHYSICS.tickSeconds): FpsBody {
   const p = FPS_PHYSICS;
+  // Num passo o corpo anda no máximo maxVelocity·(1/30) por eixo: só as caixas por perto importam.
+  const map = mapNear(fullMap, body.x, body.z, p.radius + p.maxVelocity / 30 * 1.5 + .5);
   const t = Math.max(0, Math.min(dt, 1 / 30));
   const next = { ...body };
 

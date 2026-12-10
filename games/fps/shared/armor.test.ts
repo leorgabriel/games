@@ -9,15 +9,16 @@ const toHealth = (id: FpsWeaponId, region: keyof typeof HIT_MULTIPLIERS, armor =
 };
 
 describe("kevlar e capacete", () => {
-  it("a AK mata de um tiro na cabeça mesmo com capacete; a M4 e a MP5 não", () => {
+  it("a AK mata de um tiro na cabeça mesmo com capacete; a M4 não", () => {
     expect(toHealth("ak47", "head")).toBeGreaterThanOrEqual(100);
     expect(toHealth("m4a1", "head")).toBeLessThan(100);
-    expect(toHealth("mp5", "head")).toBeLessThan(100);
-    expect(toHealth("deagle", "head")).toBeGreaterThanOrEqual(100);
+    // Um bago só da escopeta não mata; a carga inteira de perto, sim.
+    expect(toHealth("shotgun", "head")).toBeLessThan(100);
+    expect(toHealth("shotgun", "chest") * 9).toBeGreaterThanOrEqual(100);
   });
 
   it("sem capacete, qualquer tiro na cabeça é letal", () => {
-    for (const id of ["ak47", "m4a1", "mp5", "glock", "usp"] as FpsWeaponId[]) {
+    for (const id of ["ak47", "m4a1", "awp"] as FpsWeaponId[]) {
       expect(toHealth(id, "head", FPS_ARMOR.full, false)).toBeGreaterThanOrEqual(100);
     }
   });

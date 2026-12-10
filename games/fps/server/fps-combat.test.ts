@@ -4,7 +4,7 @@ import { FPS_PHYSICS } from "../shared/movement";
 import type { FpsPlayer } from "../shared/types";
 import { advanceFpsWorld, chooseFpsSpawn, combatAction, createFpsWorld, respawnFpsActor, type FpsActor } from "./fps-world";
 
-const players: FpsPlayer[] = [0, 1].map((n) => ({ id: `p${n}`, token: `secret${n}`, name: `P${n}`, ready: true, connected: true, color: "#fff" }));
+const players: FpsPlayer[] = [0, 1].map((n) => ({ id: `p${n}`, token: `secret${n}`, name: `P${n}`, ready: true, connected: true, color: "#fff", team: n === 0 ? "ct" as const : "tr" as const }));
 const fire = (seq: number, pitch = 0, shotAt = 1000) => ({ type: "fire" as const, seq, yaw: 0, pitch, shotAt });
 
 /**
@@ -105,37 +105,38 @@ describe("combate FPS autoritativo", () => {
   it("troca de arma só entre as do loadout, e a recarga termina sozinha", async () => {
     vi.useFakeTimers();
     const { world, shooter } = duel();
-    expect(combatAction(world, players, "p0", { type: "weapon", weapon: "usp" }, 1000)).toBe(true);
-    expect(shooter.weapon).toBe("usp");
-    // A AWP não está no loadout padrão (AK + USP).
+    expect(combatAction(world, players, "p0", { type: "weapon", weapon: "knife" }, 1000)).toBe(true);
+    expect(shooter.weapon).toBe("knife");
+    // A AWP não está no loadout padrão (AK + faca).
     expect(combatAction(world, players, "p0", { type: "weapon", weapon: "awp" }, 1000)).toBe(false);
-    shooter.ammo.usp.magazine = 0;
+    expect(combatAction(world, players, "p0", { type: "weapon", weapon: "ak47" }, 1000)).toBe(true);
+    shooter.ammo.ak47.magazine = 0;
     expect(combatAction(world, players, "p0", { type: "reload" }, 2000)).toBe(true);
     for (let tick = 0; tick < 200; tick++) {
       const now = 2000 + tick * 20;
       vi.setSystemTime(now);
       advanceFpsWorld(world, players);
     }
-    expect(shooter.ammo.usp.magazine).toBe(12);
-    expect(shooter.ammo.usp.reserve).toBe(88);
+    expect(shooter.ammo.ak47.magazine).toBe(30);
+    expect(shooter.ammo.ak47.reserve).toBe(60);
   });
 
   it("o loadout escolhido vale na próxima vida", () => {
     const { world, shooter } = duel();
-    expect(combatAction(world, players, "p0", { type: "loadout", primary: "awp", secondary: "deagle" }, 1000)).toBe(true);
-    expect(shooter.loadout).toEqual({ primary: "awp", secondary: "deagle" });
+    expect(combatAction(world, players, "p0", { type: "loadout", primary: "awp" }, 1000)).toBe(true);
+    expect(shooter.loadout).toEqual({ primary: "awp" });
     expect(shooter.weapon).toBe("awp");
-    expect(shooter.ammo.awp.magazine).toBe(10);
+    expect(shooter.ammo.awp.magazine).toBe(7);
     expect(shooter.ammo.ak47.magazine).toBe(0);
     // Loadout inválido cai no padrão em vez de aceitar qualquer coisa.
-    combatAction(world, players, "p0", { type: "loadout", primary: "usp", secondary: "ak47" } as never, 1000);
-    expect(shooter.loadout).toEqual({ primary: "ak47", secondary: "usp" });
+    combatAction(world, players, "p0", { type: "loadout", primary: "knife" } as never, 1000);
+    expect(shooter.loadout).toEqual({ primary: "ak47" });
   });
 
   it("a luneta só funciona em arma que tem zoom", () => {
     const { world, shooter } = duel();
     expect(combatAction(world, players, "p0", { type: "scope", level: 1 }, 1000)).toBe(false);
-    combatAction(world, players, "p0", { type: "loadout", primary: "awp", secondary: "usp" }, 1000);
+    combatAction(world, players, "p0", { type: "loadout", primary: "awp" }, 1000);
     expect(combatAction(world, players, "p0", { type: "scope", level: 2 }, 1000)).toBe(true);
     expect(shooter.scopeLevel).toBe(2);
     combatAction(world, players, "p0", { type: "scope", level: 9 }, 1000);
@@ -144,7 +145,7 @@ describe("combate FPS autoritativo", () => {
 
   it("a faca executa pelas costas e machuca pouco de frente", () => {
     const frente = duel(1000, 0, -1);
-    combatAction(frente.world, players, "p0", { type: "loadout", primary: "ak47", secondary: "usp" }, 1000);
+    combatAction(frente.world, players, "p0", { type: "loadout", primary: "ak47" }, 1000);
     combatAction(frente.world, players, "p0", { type: "weapon", weapon: "knife" }, 1000);
     // Alvo olhando para o atacante (yaw PI, de frente para +z).
     frente.target.history = [{ at: 1000, x: 0, y: 0, z: -1, yaw: Math.PI, crouched: false }];
@@ -163,7 +164,7 @@ describe("combate FPS autoritativo", () => {
   it("renascer devolve vida, armadura, munição e a arma primária", () => {
     const { world, shooter } = duel();
     shooter.health = 7; shooter.armor = 0; shooter.alive = false;
-    shooter.ammo.ak47.magazine = 1; shooter.weapon = "usp"; shooter.scopeLevel = 0;
+    shooter.ammo.ak47.magazine = 1; shooter.weapon = "knife"; shooter.scopeLevel = 0;
     respawnFpsActor(world, shooter, 5000);
     expect(shooter.health).toBe(100);
     expect(shooter.armor).toBe(100);
@@ -179,9 +180,12 @@ describe("combate FPS autoritativo", () => {
     const world = createFpsWorld(players);
     const respawning = world.actors.get("p0")! as FpsActor;
     const enemy = world.actors.get("p1")!;
-    enemy.body.x = ACTIVE_MAP.spawns[0].x; enemy.body.z = ACTIVE_MAP.spawns[0].z;
+    const own = ACTIVE_MAP.spawns.filter((point) => point.team === respawning.team);
+    enemy.body.x = own[0].x; enemy.body.z = own[0].z;
     const spawn = chooseFpsSpawn(world, respawning);
-    const distances = ACTIVE_MAP.spawns.map((point) => Math.hypot(point.x - enemy.body.x, point.z - enemy.body.z));
+    // Só os pontos do próprio time entram na escolha.
+    expect(own).toContainEqual(spawn);
+    const distances = own.map((point) => Math.hypot(point.x - enemy.body.x, point.z - enemy.body.z));
     expect(Math.hypot(spawn.x - enemy.body.x, spawn.z - enemy.body.z)).toBe(Math.max(...distances));
   });
 
@@ -193,6 +197,6 @@ describe("combate FPS autoritativo", () => {
     expect(combatAction(world, players, "p0", fire(9, aimAtChest(10)), 3000)).toBe(false);
     expect(combatAction(world, players, "p0", { type: "reload" }, 3000)).toBe(false);
     // Escolher equipamento morto é permitido: é a tela de renascimento.
-    expect(combatAction(world, players, "p0", { type: "loadout", primary: "mp5", secondary: "glock" }, 3000)).toBe(true);
+    expect(combatAction(world, players, "p0", { type: "loadout", primary: "shotgun" }, 3000)).toBe(true);
   });
 });
