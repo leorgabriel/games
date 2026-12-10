@@ -15,6 +15,7 @@
     "simulate:fps": "tsx scripts/games/fps/fps-simulate.ts",
     "smoke:cacheta": "tsx scripts/games/cacheta/cacheta-smoke.ts",
     "smoke:blackjack": "tsx scripts/games/blackjack/blackjack-smoke.ts",
+    "build:fps-assets": "node scripts/games/fps/assets/build-ak74.mjs && node scripts/games/fps/assets/build-weapons.mjs && node scripts/games/fps/assets/build-hands.mjs && node scripts/games/fps/assets/build-characters.mjs",
     "check:poker:layout": "node scripts/games/poker/poker-layout-check.mjs"
   },
   "dependencies": {

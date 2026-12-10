@@ -23,13 +23,6 @@ const M4A1_PATTERN: [number, number][] = [
   [0.7, 8.9], [0.1, 9], [-0.5, 9.1], [-1, 9.2], [-1.4, 9.3], [-1.6, 9.3], [-1.7, 9.4], [-1.6, 9.5],
 ];
 
-const MP5_PATTERN: [number, number][] = [
-  [0, 0], [0.1, 0.7], [0.1, 1.4], [0, 2], [-0.2, 2.5], [-0.4, 3], [-0.6, 3.4], [-0.8, 3.8],
-  [-0.9, 4.1], [-0.9, 4.4], [-0.7, 4.7], [-0.4, 4.9], [0, 5.1], [0.4, 5.3], [0.7, 5.5],
-  [0.9, 5.6], [1, 5.8], [0.9, 5.9], [0.7, 6], [0.4, 6.1], [0, 6.2], [-0.4, 6.3],
-  [-0.7, 6.4], [-0.9, 6.5], [-1, 6.5], [-0.9, 6.6], [-0.6, 6.7], [-0.3, 6.7], [0.1, 6.8], [0.4, 6.8],
-];
-
 /** Armas de tiro único: o coice cresce se o jogador insistir em atirar rápido. */
 const kickPattern = (shots: number, rise: number, sway: number): [number, number][] =>
   Array.from({ length: shots }, (_, index) => [index === 0 ? 0 : (index % 2 ? 1 : -1) * sway * Math.min(1, index / 3), index === 0 ? 0 : rise * Math.sqrt(index)] as [number, number]);
@@ -37,11 +30,8 @@ const kickPattern = (shots: number, rise: number, sway: number): [number, number
 export const RECOIL_PATTERNS: Record<FpsWeaponId, [number, number][]> = {
   ak47: AK47_PATTERN,
   m4a1: M4A1_PATTERN,
-  mp5: MP5_PATTERN,
   awp: [[0, 0], [0, 1]],
-  deagle: kickPattern(8, 1.6, 0.5),
-  glock: kickPattern(20, 1, 0.6),
-  usp: kickPattern(12, 1.1, 0.4),
+  shotgun: kickPattern(6, 2.4, 0.5),
   knife: [[0, 0]],
 };
 

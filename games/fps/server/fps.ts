@@ -3,12 +3,16 @@ import type { Server, Socket } from "socket.io";
 import type { FpsCombatAction, FpsInputPacket, FpsPlayer, FpsRoomConfig, FpsRoomSummary, FpsRoomView, FpsMatch } from "../shared/types.js";
 import { advanceFpsWorld, combatAction, createFpsWorld, fpsSnapshot, queueFpsInput, resetFpsActorInput, type FpsWorld } from "./fps-world.js";
 import { advanceFpsBots, botLoadout, createFpsBotBrains, type FpsBotBrain } from "./fps-bots.js";
-import { buildFpsMatchResult } from "./fps-match.js";
+import { buildFpsMatchResult, fpsTeamScore } from "./fps-match.js";
+import { FPS_MAP_IDS, fpsMap, type FpsMapId, type FpsTeam } from "../shared/map.js";
 
 type FpsRoom = { code: string; hostToken: string; phase: FpsRoomView["phase"]; config: FpsRoomConfig; players: FpsPlayer[]; sockets: Map<string, string>; offlineAt: Map<string, number>; world?: FpsWorld; match?: FpsMatch; botBrains?: Map<string,FpsBotBrain> };
 const colors = ["#e9be77", "#80d2bd", "#e98578", "#9eb9ef", "#d9a4e9", "#c9d778", "#efa980", "#a4ddd0", "#d9bb9b", "#b6b6eb"];
 const clean = (value: unknown, max: number) => String(value ?? "").trim().replace(/[<>]/g, "").slice(0, max);
 const maxRooms = Math.max(1, Math.min(50, Number(process.env.FPS_MAX_ROOMS) || 12));
+/** Time com menos gente (empate vai para o CT): quem entra equilibra a sala. */
+const smallerTeam = (players: FpsPlayer[]): FpsTeam => players.filter((p) => p.team === "ct").length <= players.filter((p) => p.team === "tr").length ? "ct" : "tr";
+const validMap = (value: unknown): value is FpsMapId => FPS_MAP_IDS.includes(value as FpsMapId);
 
 export function setupFps(io: Server): void {
   const namespace = io.of("/fps");
@@ -73,9 +77,9 @@ export function setupFps(io: Server): void {
         killLimit: [0, 10, 20, 30, 40].includes(killLimit) ? killLimit as FpsRoomConfig["killLimit"] : 0,
         botCount: Number.isFinite(botCount) ? Math.max(0, Math.min(normalizedMaxPlayers-1, botCount)) : 0,
         botDifficulty: ["facil","medio","dificil"].includes(String(botDifficulty)) ? botDifficulty as FpsRoomConfig["botDifficulty"] : "medio",
-        maxPlayers: normalizedMaxPlayers, mapId: "duna" };
+        maxPlayers: normalizedMaxPlayers, mapId: validMap(value?.config?.mapId) ? value!.config!.mapId! : "duna" };
       let code: string; do { code = randomBytes(4).toString("hex").slice(0, 5).toUpperCase(); } while (rooms.has(code));
-      const room: FpsRoom = { code, hostToken: token, phase: "lobby", config, players: [{ id: randomBytes(6).toString("hex"), token, name, ready: true, connected: true, color: colors[0] }], sockets: new Map([[token, socket.id]]), offlineAt: new Map() };
+      const room: FpsRoom = { code, hostToken: token, phase: "lobby", config, players: [{ id: randomBytes(6).toString("hex"), token, name, ready: true, connected: true, color: colors[0], team: "ct" }], sockets: new Map([[token, socket.id]]), offlineAt: new Map() };
       rooms.set(code, room); socket.join(code); publishRoom(room);
     }));
     socket.on("join", (value: { code?: string; name?: string }) => safe(() => {
@@ -85,7 +89,7 @@ export function setupFps(io: Server): void {
       if (room.players.length >= room.config.maxPlayers) throw new Error("Esta sala está cheia.");
       const name = clean(value?.name, 22);
       if (!name) throw new Error("Digite seu apelido.");
-      room.players.push({ id: randomBytes(6).toString("hex"), token, name, ready: false, connected: true, color: colors[room.players.length % colors.length] });
+      room.players.push({ id: randomBytes(6).toString("hex"), token, name, ready: false, connected: true, color: colors[room.players.length % colors.length], team: smallerTeam(room.players) });
       room.sockets.set(token, socket.id); socket.join(room.code); publishRoom(room);
     }));
     // Ajuste da sala já criada: sem isto, o anfitrião teria de sair e criar outra só para pôr bots.
@@ -99,7 +103,14 @@ export function setupFps(io: Server): void {
       if ([0, 10, 20, 30, 40].includes(killLimit)) room.config.killLimit = killLimit as FpsRoomConfig["killLimit"];
       const duration = Number(value?.durationMinutes);
       if ([3, 5, 10, 15].includes(duration)) room.config.durationMinutes = duration as FpsRoomConfig["durationMinutes"];
+      if (validMap(value?.mapId)) room.config.mapId = value.mapId;
       publishRoom(room);
+    }));
+    // Troca de time no lobby (CT azul / TR laranja).
+    socket.on("team", (team: unknown) => safe(() => {
+      const room = currentRoom(); if (!room || room.phase !== "lobby") return;
+      if (team !== "ct" && team !== "tr") return;
+      const player = room.players.find((item) => item.token === token)!; player.team = team; publishRoom(room);
     }));
     socket.on("ready", (ready: boolean) => safe(() => {
       const room = currentRoom(); if (!room || room.phase !== "lobby") return;
@@ -129,9 +140,10 @@ export function setupFps(io: Server): void {
       if (combatAction(room.world, room.players, player.id, action)) {
         if (actor?.event?.type === "kill" && actor.event.id !== previousEventId && actor.event.targetId) {
           const target = room.players.find((item) => item.id === actor.event!.targetId);
-          room.match?.feed.unshift({ id: actor.event.id, actor: player.name, target: target?.name ?? "Jogador", weapon: actor.weapon, headshot: actor.event.region === "head", at: actor.event.at });
-          if (room.match) room.match.feed = room.match.feed.slice(0, 6);
-          if (room.config.killLimit && actor.kills >= room.config.killLimit) finishMatch(room);
+          room.match?.feed.unshift({ id: actor.event.id, actor: player.name, target: target?.name ?? "Jogador", actorTeam: player.team, targetTeam: target?.team ?? "tr", weapon: actor.weapon, headshot: actor.event.region === "head", at: actor.event.at });
+          if (room.match) { room.match.feed = room.match.feed.slice(0, 6); room.match.teamScore = fpsTeamScore(room.world); }
+          // Limite de abates vale para o time: o primeiro a somar o limite vence.
+          if (room.config.killLimit && room.match && Math.max(room.match.teamScore.ct, room.match.teamScore.tr) >= room.config.killLimit) finishMatch(room);
           publishRoom(room);
         }
         for (const [recipientToken, socketId] of room.sockets) {
@@ -216,19 +228,21 @@ export function setupFps(io: Server): void {
   function beginMatch(room: FpsRoom) {
     room.players=room.players.filter((player)=>!player.isBot);
     const botCount=Math.min(room.config.botCount,room.config.maxPlayers-room.players.length);
-    for(let index=0;index<botCount;index++)room.players.push({id:randomBytes(6).toString("hex"),token:`bot:${randomBytes(18).toString("hex")}`,name:`Bot ${index+1}`,ready:true,connected:true,color:colors[(room.players.length)%colors.length],isBot:true});
-    room.world = createFpsWorld(room.players);
-    room.botBrains=createFpsBotBrains(room.players);
+    // Bots completam o time mais vazio, um a um, para os lados ficarem equilibrados.
+    for(let index=0;index<botCount;index++)room.players.push({id:randomBytes(6).toString("hex"),token:`bot:${randomBytes(18).toString("hex")}`,name:`Bot ${index+1}`,ready:true,connected:true,color:colors[(room.players.length)%colors.length],team:smallerTeam(room.players),isBot:true});
+    const map = fpsMap(room.config.mapId);
+    room.world = createFpsWorld(room.players, map);
+    room.botBrains=createFpsBotBrains(room.players, map);
     const loadout = botLoadout(room.config.botDifficulty);
     for (const player of room.players) if (player.isBot) combatAction(room.world, room.players, player.id, { type: "loadout", ...loadout });
     room.phase = "countdown";
-    room.match = { countdownEndsAt: Date.now() + 5000, feed: [] };
+    room.match = { countdownEndsAt: Date.now() + 5000, feed: [], teamScore: { ct: 0, tr: 0 } };
     publishRoom(room);
   }
   function finishMatch(room: FpsRoom) {
     if (!room.world || room.phase === "finished") return;
     const result=buildFpsMatchResult(room.players,room.world);
-    room.match = { feed: room.match?.feed ?? [], result };
+    room.match = { feed: room.match?.feed ?? [], teamScore: result.teamScore, result };
     room.phase = "finished";
     publishRoom(room);
   }

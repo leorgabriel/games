@@ -1,5 +1,5 @@
 import type { Socket } from "socket.io-client";
-import { ACTIVE_MAP } from "../../../../games/fps/shared/map";
+import { ACTIVE_MAP, type FpsMap, type FpsTeam } from "../../../../games/fps/shared/map";
 import { initialBody, stepBody, type FpsBody, type FpsInput } from "../../../../games/fps/shared/movement";
 import { interpolatePlayer, reconcileBody } from "../../../../games/fps/shared/sync";
 import type { FpsInputPacket, FpsSnapshot, FpsSnapshotPlayer } from "../../../../games/fps/shared/types";
@@ -17,9 +17,11 @@ export class FpsSync {
   private pending: FpsInputPacket[] = [];
   private remotes = new Map<string, Sample[]>();
 
-  constructor(readonly myId: string, spawnIndex: number) {
-    const spawn = ACTIVE_MAP.spawns[spawnIndex % ACTIVE_MAP.spawns.length];
-    this.body = initialBody(spawn.x, spawn.z);
+  constructor(readonly myId: string, spawnIndex: number, readonly map: FpsMap = ACTIVE_MAP, team?: FpsTeam) {
+    const spots = team ? map.spawns.filter((spawn) => spawn.team === team) : map.spawns;
+    const list = spots.length ? spots : map.spawns;
+    const spawn = list[spawnIndex % list.length];
+    this.body = initialBody(spawn.x, spawn.z, spawn.y);
   }
 
   resetConnection(): void {
@@ -37,7 +39,7 @@ export class FpsSync {
     this.pending.push(packet);
     // 60 entradas representam no máximo um segundo de previsão durante um pico de rede.
     if (this.pending.length > 60) this.pending.shift();
-    this.body = stepBody(this.body, input, ACTIVE_MAP);
+    this.body = stepBody(this.body, input, this.map);
     socket.emit("input", packet);
   }
 
@@ -45,7 +47,7 @@ export class FpsSync {
     if (snapshot.tick <= this.lastTick) return;
     this.lastTick = snapshot.tick;
     const predicted = this.body;
-    const result = reconcileBody(snapshot.self.body, snapshot.self.lastSeq, this.pending);
+    const result = reconcileBody(snapshot.self.body, snapshot.self.lastSeq, this.pending, this.map);
     this.body = result.body;
     this.pending = result.pending;
     this.seq = Math.max(this.seq, snapshot.self.lastSeq);

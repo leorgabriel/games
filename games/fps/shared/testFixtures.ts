@@ -10,7 +10,7 @@ export const fullAmmo = (): FpsAmmoState =>
   Object.fromEntries(Object.values(FPS_WEAPONS).map((weapon) => [weapon.id, { magazine: weapon.magazine, reserve: weapon.reserve }])) as FpsAmmoState;
 
 export const snapshotPlayer = (overrides: Partial<FpsSnapshotPlayer> = {}): FpsSnapshotPlayer => ({
-  id: "p", name: "Teste", color: "#fff", connected: true,
+  id: "p", name: "Teste", color: "#fff", team: "ct", connected: true,
   x: 0, y: 0, z: 0, yaw: 0, pitch: 0, crouched: false, walking: false,
   health: 100, armor: 100, alive: true, protectedUntil: 0, weapon: "ak47",
   kills: 0, deaths: 0, headshots: 0, shots: 0, hits: 0,

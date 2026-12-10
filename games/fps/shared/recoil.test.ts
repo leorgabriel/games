@@ -56,7 +56,7 @@ describe("recuo e precisão", () => {
   });
 
   it("a AWP parada é muito mais precisa que a MP5", () => {
-    expect(inaccuracy("awp", still)).toBeLessThan(inaccuracy("mp5", still));
+    expect(inaccuracy("awp", still)).toBeLessThan(inaccuracy("shotgun", still));
   });
 
   it("o desvio é reproduzível e fica dentro do cone", () => {

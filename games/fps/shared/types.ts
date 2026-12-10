@@ -1,4 +1,4 @@
-import type { FpsMapId } from "./map.js";
+import type { FpsMapId, FpsTeam } from "./map.js";
 import type { FpsBody, FpsInput } from "./movement.js";
 import type { FpsHitRegion } from "./hitboxes.js";
 import type { FpsLoadout, FpsWeaponId } from "./weapons.js";
@@ -13,8 +13,16 @@ export type FpsRoomConfig = {
 };
 export type FpsBotDifficulty = "facil" | "medio" | "dificil";
 
-export type FpsMatchStats = { playerId: string; name: string; kills: number; deaths: number; headshots: number; shots: number; accuracy: number };
-export type FpsMatch = { countdownEndsAt?: number; endsAt?: number; feed: { id: number; actor: string; target: string; weapon: FpsWeaponId; headshot: boolean; at: number }[]; result?: { winners: string[]; leaderboard: FpsMatchStats[] } };
+export type FpsMatchStats = { playerId: string; name: string; team: FpsTeam; kills: number; deaths: number; headshots: number; shots: number; accuracy: number };
+export type FpsTeamScore = Record<FpsTeam, number>;
+export type FpsMatch = {
+  countdownEndsAt?: number; endsAt?: number;
+  /** Abates de cada time na partida (mata-mata em equipe). */
+  teamScore: FpsTeamScore;
+  feed: { id: number; actor: string; target: string; actorTeam: FpsTeam; targetTeam: FpsTeam; weapon: FpsWeaponId; headshot: boolean; at: number }[];
+  /** `winningTeam` nulo é empate; `winners` são os jogadores do time vencedor. */
+  result?: { winners: string[]; winningTeam: FpsTeam | null; teamScore: FpsTeamScore; leaderboard: FpsMatchStats[] };
+};
 export type FpsChatMessage = { id: string; name: string; text: string; at: number };
 
 export type FpsPlayer = {
@@ -24,6 +32,7 @@ export type FpsPlayer = {
   ready: boolean;
   connected: boolean;
   color: string;
+  team: FpsTeam;
   isBot?: boolean;
 };
 
@@ -48,6 +57,8 @@ export type FpsSnapshotPlayer = {
   id: string;
   name: string;
   color: string;
+  team: FpsTeam;
+  isBot?: boolean;
   connected: boolean;
   x: number;
   y: number;
@@ -103,7 +114,7 @@ export type FpsCombatAction =
   | { type: "reload" }
   | { type: "weapon"; weapon: FpsWeaponId }
   | { type: "scope"; level: number }
-  | { type: "loadout"; primary: FpsWeaponId; secondary: FpsWeaponId };
+  | { type: "loadout"; primary: FpsWeaponId };
 
 export type FpsRoomSummary = {
   code: string;
