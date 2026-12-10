@@ -12,6 +12,23 @@ describe("recuo e precisão", () => {
     }
   });
 
+  it("a AWP castiga quem insiste sem esperar o ferrolho, e sacode mais a vista", () => {
+    const seguidos = [1, 2, 3, 4].map((index) => recoilAt("awp", index).pitch);
+    for (let i = 1; i < seguidos.length; i++) expect(seguidos[i]).toBeGreaterThan(seguidos[i - 1]);
+    // Oito graus já no segundo tiro: o cano sai do alvo.
+    expect(recoilAt("awp", 1).pitch).toBeGreaterThan(0.1);
+    // O coice de vista é só visual, mas é o que dá peso à arma: AWP e escopeta trancam.
+    expect(FPS_WEAPONS.awp.punch).toBeGreaterThan(FPS_WEAPONS.ak47.punch * 3);
+    expect(FPS_WEAPONS.shotgun.punch).toBeGreaterThan(FPS_WEAPONS.m4a1.punch * 3);
+    expect(FPS_WEAPONS.knife.punch).toBe(0);
+  });
+
+  it("cada tiro da AWP e da escopeta tem uma engatilhada", () => {
+    expect(FPS_WEAPONS.awp.action).toBe("bolt");
+    expect(FPS_WEAPONS.shotgun.action).toBe("pump");
+    for (const id of ["ak47", "m4a1", "knife"] as const) expect(FPS_WEAPONS[id].action).toBeUndefined();
+  });
+
   it("o padrão é determinístico e sobe ao longo do pente", () => {
     expect(recoilAt("ak47", 7)).toEqual(recoilAt("ak47", 7));
     const subida = [0, 5, 10, 20, 29].map((index) => recoilAt("ak47", index).pitch);

@@ -158,7 +158,7 @@ export const mapThumbnail = (id: FpsMapId) => thumbnail(`map:${id}`, () => build
 export const characterThumbnail = (team: FpsTeam) => thumbnail(`character:${team}`, async () => {
   const asset = await loadCharacter(team);
   const group = new THREE.Group();
-  const body = instantiateCharacter(asset, team);
+  const body = instantiateCharacter(asset, team).root;
   // De frente, levemente de lado: CT olha para a direita da imagem, TR para a esquerda.
   body.rotation.y = Math.PI + (team === "ct" ? -.45 : .45);
   group.add(body);

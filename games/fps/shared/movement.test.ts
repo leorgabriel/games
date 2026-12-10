@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVE_MAP, type FpsMap } from "./map";
-import { FPS_PHYSICS, horizontalSpeed, initialBody, stepBody, type FpsBody, type FpsInput } from "./movement";
+import { eyeHeight, FPS_PHYSICS, horizontalSpeed, initialBody, stepBody, type FpsBody, type FpsInput } from "./movement";
 
 const idle: FpsInput = { forward: 0, right: 0, yaw: 0, jump: false, crouch: false, walk: false };
 const empty: FpsMap = { id: "duna", name: "Teste", halfSize: 60, boxes: [], spawns: [], waypoints: [] };
@@ -86,6 +86,24 @@ describe("movimento FPS no modelo GoldSrc", () => {
     const result = run(initialBody(0, 0), { ...idle, forward: 1, right: 1 }, map, 70);
     expect(result.x).toBeLessThanOrEqual(1.5 - FPS_PHYSICS.radius + .001);
     expect(result.z).toBeLessThan(-2);
+  });
+
+  it("pula agachado, levando os pés mais alto que o salto normal", () => {
+    // Crouch-jump: a caixa já está menor, então o mesmo impulso leva os pés acima do normal.
+    const crouched = stepBody(initialBody(0, 0), { ...idle, crouch: true }, empty);
+    expect(crouched.crouched).toBe(true);
+    const jumped = stepBody(crouched, { ...idle, crouch: true, jump: true }, empty);
+    expect(jumped.grounded).toBe(false);
+    expect(jumped.vy).toBeCloseTo(FPS_PHYSICS.jumpSpeed, 3);
+  });
+
+  it("desce o olho ao agachar sem passar dos limites", () => {
+    expect(eyeHeight(0)).toBe(FPS_PHYSICS.eyeStanding);
+    expect(eyeHeight(1)).toBe(FPS_PHYSICS.eyeCrouching);
+    expect(eyeHeight(0.5)).toBeCloseTo((FPS_PHYSICS.eyeStanding + FPS_PHYSICS.eyeCrouching) / 2, 6);
+    // Fora de 0..1 (um quadro longo no meio da transição) não leva o olho para fora do corpo.
+    expect(eyeHeight(-3)).toBe(FPS_PHYSICS.eyeStanding);
+    expect(eyeHeight(4)).toBe(FPS_PHYSICS.eyeCrouching);
   });
 
   it("impede levantar sob um teto baixo", () => {

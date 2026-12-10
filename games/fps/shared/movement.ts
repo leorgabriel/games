@@ -28,7 +28,15 @@ export const FPS_PHYSICS = {
   maxVelocity: 50.8, // 2000 u/s · trava de segurança do sv_maxvelocity
   stepSize: 0.4572, //  18 u · degrau que se sobe sem pular
   tickSeconds: 1 / 60,
+  /** Tempo da descida/subida do olho ao agachar. A caixa muda na hora; só a vista é suave. */
+  duckSeconds: 0.22,
+  /** Queda (m/s) a partir da qual o pouso sacode a câmera; abaixo disso o pouso é limpo. */
+  landSpeed: 4.5,
 } as const;
+
+/** Altura do olho com o agachamento em andamento (0 de pé, 1 agachado). */
+export const eyeHeight = (duck: number): number =>
+  FPS_PHYSICS.eyeStanding + (FPS_PHYSICS.eyeCrouching - FPS_PHYSICS.eyeStanding) * Math.max(0, Math.min(1, duck));
 
 export type FpsInput = { forward: number; right: number; yaw: number; jump: boolean; crouch: boolean; walk: boolean };
 export type FpsBody = { x: number; y: number; z: number; vx: number; vy: number; vz: number; grounded: boolean; crouched: boolean };
@@ -148,7 +156,9 @@ export function stepBody(body: FpsBody, input: FpsInput, fullMap: FpsMap, dt = F
 
   if (next.grounded) applyFriction(next, t);
 
-  const jumped = input.jump && next.grounded && !next.crouched;
+  // Pular agachado é permitido (o crouch-jump do 1.6, que é como se sobe em caixote alto):
+  // a caixa menor já está valendo, então o salto leva os pés mais alto que o normal.
+  const jumped = input.jump && next.grounded;
   if (jumped) { next.vy = p.jumpSpeed; next.grounded = false; }
 
   if (wishLength > 1e-6 && wishSpeed > 0) {
