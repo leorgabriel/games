@@ -1,18 +1,17 @@
 import { useEffect, useRef } from "react";
 import type { Socket } from "socket.io-client";
 import * as THREE from "three";
-import { fpsMap, type FpsBox, type FpsMapId, type FpsTeam } from "../../../../games/fps/shared/map";
+import { fpsMap, type FpsMapId, type FpsTeam } from "../../../../games/fps/shared/map";
 import { eyeHeight, FPS_MAX_PITCH, FPS_PHYSICS, horizontalSpeed, type FpsInput } from "../../../../games/fps/shared/movement";
 import { inaccuracy, recoilAt } from "../../../../games/fps/shared/recoil";
 import type { FpsSnapshot, FpsSnapshotPlayer } from "../../../../games/fps/shared/types";
 import { FPS_WEAPONS, loadoutWeapons, weaponForKey, type FpsLoadout, type FpsWeaponId } from "../../../../games/fps/shared/weapons";
 import { FpsSync } from "./FpsSync";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { ACTION_TIMING, buildAvatarWeapon, buildViewModel, preloadWeapons, setWeaponEnvironment, type AvatarWeapon, type ViewModel } from "./weaponModels";
 import { instantiateCharacter, loadCharacter, poseCharacter, preloadCharacters, STRIDE_PER_METER, TEAM_COLOR, type CharacterRig } from "./characterModel";
 import { FpsAudio } from "./FpsAudio";
-import { mapSurface, type MapSurface, type MapSurfaceName } from "./mapTextures";
+import { buildFpsMap } from "./map/buildMap";
 import { lockPointer } from "./pointerLock";
 import { qualityPreset, radiansPerCount, type FpsSettings } from "./fpsSettings";
 
@@ -40,43 +39,6 @@ type Props = {
   onScope: (level: number) => void;
 };
 
-/**
- * Junta as caixas de um material numa geometria só (uma chamada de desenho por material),
- * com UV em metros: a textura mantém a escala em parede comprida ou caixote pequeno.
- */
-function mergedBoxes(boxes: FpsBox[], tile: number): THREE.BufferGeometry {
-  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], indices: number[] = [];
-  const faces: [number, number, number, number[][]][] = [
-    // normal (eixo, sinal) e os quatro cantos em fração da caixa (0 ou 1 por eixo)
-    [0, 1, 0, [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]]], [0, -1, 0, [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]]],
-    [1, 1, 0, [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]]], [1, -1, 0, [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]]],
-    [2, 1, 0, [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]], [2, -1, 0, [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]]],
-  ];
-  for (const box of boxes) {
-    const min = [box.x - box.width / 2, box.y, box.z - box.depth / 2];
-    const size = [box.width, box.height, box.depth];
-    for (const [axis, sign, , corners] of faces) {
-      const base = positions.length / 3;
-      for (const corner of corners) {
-        const p = [0, 1, 2].map((i) => min[i] + corner[i] * size[i]);
-        positions.push(p[0], p[1], p[2]);
-        const n = [0, 0, 0]; n[axis] = sign; normals.push(n[0], n[1], n[2]);
-        // Paredes: (horizontal, altura); topo e fundo: (x, z). Em metros / tamanho da repetição.
-        if (axis === 1) uvs.push(p[0] / tile, p[2] / tile);
-        else uvs.push((axis === 0 ? p[2] : p[0]) / tile, p[1] / tile);
-      }
-      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setIndex(indices);
-  geometry.computeBoundingSphere();
-  return geometry;
-}
-
 export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled = true, paused = false, settings, loadout, onPause, onLockChange, onCombat, onFps, onChatOpen, onScope }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const onLockChangeRef = useRef(onLockChange); onLockChangeRef.current = onLockChange;
@@ -98,8 +60,6 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
     const extent = MAP.halfSize * 2;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#c5b393");
-    scene.fog = new THREE.Fog("#c5b393", extent * 0.5, extent * 1.5);
     const camera = new THREE.PerspectiveCamera(settingsRef.current.fov, 1, .06, extent * 2);
     // O perfil é lido uma vez: trocar de qualidade remonta a cena (o antialias não muda depois).
     const preset = qualityPreset(settingsRef.current.quality);
@@ -118,85 +78,8 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
     pmrem.dispose();
     setWeaponEnvironment(weaponEnvironment);
 
-    scene.add(new THREE.HemisphereLight("#e6eefb", "#9d7a52", 2));
-    const sun = new THREE.DirectionalLight("#ffe9c2", 2.3); sun.position.set(-25, 40, -15); scene.add(sun);
-
-    // Nos perfis leves a textura vai sem relevo, que é uma leitura a mais por pixel.
-    const anisotropy = Math.min(preset.pbrMap ? 8 : 4, renderer.capabilities.getMaxAnisotropy());
-    const mapMaterial = (look: MapSurface, map = look.map, bump = look.bump): THREE.Material => preset.pbrMap
-      ? new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: look.bumpScale, roughness: look.roughness })
-      : new THREE.MeshLambertMaterial({ map });
-    const surfaces = new Map<MapSurfaceName, MapSurface>();
-    const surfaceFor = (name: MapSurfaceName): MapSurface => {
-      let look = surfaces.get(name);
-      if (!look) { look = mapSurface(name, anisotropy); surfaces.set(name, look); }
-      return look;
-    };
-
-    const groundLook = surfaceFor("ground");
-    for (const texture of [groundLook.map, groundLook.bump]) texture.repeat.set(extent / groundLook.tile, extent / groundLook.tile);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(extent, extent), mapMaterial(groundLook));
-    ground.rotation.x = -Math.PI / 2; ground.position.y = -.025; scene.add(ground);
-
-    const mapGeometries: THREE.BufferGeometry[] = [];
-    const mapMaterials: THREE.Material[] = [];
-    // Mapa com modelo próprio: desenha a malha original; as caixas (só colisão) ficam de fora.
-    for (const name of MAP.model ? [] : [...new Set(MAP.boxes.map((item) => item.material))]) {
-      if (name === "clip") continue;
-      const look = surfaceFor(name);
-      const geometry = mergedBoxes(MAP.boxes.filter((item) => item.material === name), look.tile);
-      const material = mapMaterial(look);
-      mapGeometries.push(geometry); mapMaterials.push(material);
-      scene.add(new THREE.Mesh(geometry, material));
-    }
-
-    const modelTextures: THREE.Texture[] = [];
-    let mapDisposed = false;
-    if (MAP.model) {
-      // O GLB vem com UV em metros e uma malha por tipo de superfície (nome do nó).
-      const looks: Record<string, MapSurfaceName | undefined> = {
-        floor: "sand", wall: "plaster", prop: "wood", wood: "wood", trunk: "wood",
-      };
-      new GLTFLoader().loadAsync(MAP.model).then((gltf) => {
-        if (mapDisposed) return;
-        gltf.scene.traverse((object) => {
-          if (!(object instanceof THREE.Mesh)) return;
-          const source = object.material as THREE.MeshStandardMaterial;
-          const surfaceName = looks[object.name];
-          let material: THREE.Material;
-          if (surfaceName) {
-            const look = surfaceFor(surfaceName);
-            const tile = object.name === "trunk" ? 0.8 : look.tile;
-            const [map, bump] = [look.map, look.bump].map((source) => {
-              const copy = source.clone(); copy.repeat.set(1 / tile, 1 / tile); copy.needsUpdate = true;
-              modelTextures.push(copy);
-              return copy;
-            });
-            material = mapMaterial(look, map, bump);
-            if (object.name === "trunk") (material as THREE.MeshLambertMaterial).color.set("#8a6a52");
-          } else {
-            // Folhagem, postes e detalhes pintados: cor do arquivo. Os pintados são blocos
-            // grandes: ficam mais sóbrios e ganham a textura de pedra, tingida pela cor.
-            const color = source.color.clone();
-            const painted = object.name.startsWith("accent");
-            let texture: THREE.Texture | null = null;
-            if (painted) {
-              color.lerp(new THREE.Color("#b9ab92"), .75);
-              const look = surfaceFor("sandstone");
-              texture = look.map.clone(); texture.repeat.set(1 / look.tile, 1 / look.tile); texture.needsUpdate = true;
-              modelTextures.push(texture);
-            }
-            material = preset.pbrMap
-              ? new THREE.MeshStandardMaterial({ color, map: texture, roughness: .9, side: source.side })
-              : new THREE.MeshLambertMaterial({ color, map: texture, side: source.side });
-          }
-          source.dispose(); object.material = material;
-          mapGeometries.push(object.geometry); mapMaterials.push(material);
-        });
-        gltf.scene.scale.set(MAP.modelScale ?? 1, 1, MAP.modelScale ?? 1);
-        scene.add(gltf.scene);
-      }).catch(() => { /* sem o visual, a partida segue: a colisão está no servidor */ });
-    }
+    // ---------- mapa: céu HDR, sol com sombra, chão, caixas ou modelo e props (map/buildMap.ts) ----------
+    const world = buildFpsMap(scene, renderer, MAP, preset);
 
     // ---------- efeitos reaproveitados: nenhum tiro cria geometria, material ou timer ----------
     type Effect = { object: THREE.Line | THREE.Points; attribute: THREE.BufferAttribute; hideAt: number };
@@ -297,7 +180,7 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
     viewCamera.add(viewHolder); viewScene.add(viewCamera);
     // Mesma luz da cena; a câmera da arma gira junto com a do jogador, então o sol bate igual.
     viewScene.add(new THREE.HemisphereLight("#e6eefb", "#9d7a52", 2));
-    const viewSun = new THREE.DirectionalLight("#ffe9c2", 2.3); viewSun.position.copy(sun.position); viewScene.add(viewSun);
+    const viewSun = new THREE.DirectionalLight("#ffe9c2", 2.3); viewSun.position.copy(world.sunDirection).multiplyScalar(40); viewScene.add(viewSun);
     scene.add(camera);
     const viewModelFor = (id: FpsWeaponId): ViewModel => {
       let model = viewModels.get(id);
@@ -322,7 +205,7 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
       // Os clones de arma são montados quando o modelo (já em cache) resolve: espera um ciclo.
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (disposed) return;
-      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: groundLook.map, transparent: true, depthWrite: false }));
+      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: world.warmUpTexture, transparent: true, depthWrite: false }));
       warmUpGroup.add(label);
       const textures = new Set<THREE.Texture>();
       const gather = (root: THREE.Object3D, makeTransparent: boolean) => root.traverse((object) => {
@@ -849,16 +732,15 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
 
       audio.listener(camera.position, yaw, pitch);
       renderer.clear();
-      renderer.render(scene, camera);
+      world.render(camera);
       renderer.clearDepth();
       renderer.render(viewScene, viewCamera);
     };
     frame = requestAnimationFrame(loop);
 
     return () => {
-      disposed = true; mapDisposed = true;
-      for (const texture of modelTextures) texture.dispose();
-      for (const look of surfaces.values()) { look.map.dispose(); look.bump.dispose(); }
+      disposed = true;
+      world.dispose();
       cancelAnimationFrame(frame); observer.disconnect();
       renderer.domElement.removeEventListener("click", click);
       renderer.domElement.removeEventListener("mousedown", mouseDown);
