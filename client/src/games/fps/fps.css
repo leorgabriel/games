@@ -167,3 +167,30 @@ img.fps-map-mini,span.fps-map-mini{width:68px;height:40px;object-fit:cover;paddi
 .fps-map-list .fps-map-choice.selected{border-color:#e6c787;background:#e6c78722;box-shadow:0 0 0 1px #e6c78755 inset}
 .fps-result-score{font:800 22px "Space Grotesk"}
 .fps-team-dot{display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;vertical-align:middle}
+
+/* ---------- feedback de acerto ---------- */
+.fps-hitmarker{position:absolute;z-index:4;left:50%;top:50%;width:0;height:0;pointer-events:none;opacity:0;--hm-color:#fff;--hm-len:9px;--hm-gap:5px}
+.fps-hitmarker i{position:absolute;left:-1px;top:calc(var(--hm-gap) * -1 - var(--hm-len));width:2px;height:var(--hm-len);background:var(--hm-color);box-shadow:0 0 3px #000c;transform-origin:1px calc(var(--hm-gap) + var(--hm-len))}
+.fps-hitmarker i:nth-child(1){transform:rotate(45deg)}.fps-hitmarker i:nth-child(2){transform:rotate(135deg)}.fps-hitmarker i:nth-child(3){transform:rotate(225deg)}.fps-hitmarker i:nth-child(4){transform:rotate(315deg)}
+.fps-hitmarker[data-kind=provisional]{--hm-color:#ffffffa0;--hm-len:6px}
+.fps-hitmarker[data-kind=head]{--hm-color:#ff3b30;--hm-len:12px;--hm-gap:6px}
+.fps-hitmarker[data-kind=kill]{--hm-color:#ff2d20;--hm-len:14px;--hm-gap:7px}
+.fps-hitmarker.on[data-kind=provisional]{animation:fps-hm .14s ease-out forwards}
+.fps-hitmarker.on[data-kind=body]{animation:fps-hm .26s ease-out forwards}
+.fps-hitmarker.on[data-kind=head]{animation:fps-hm-head .34s ease-out forwards}
+.fps-hitmarker.on[data-kind=kill]{animation:fps-hm-kill .56s cubic-bezier(.2,.8,.3,1) forwards}
+@keyframes fps-hm{0%{opacity:1;transform:scale(1.15)}60%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
+@keyframes fps-hm-head{0%{opacity:1;transform:scale(1.4)}55%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.05)}}
+@keyframes fps-hm-kill{0%{opacity:1;transform:scale(.6) rotate(0)}25%{opacity:1;transform:scale(1.45) rotate(90deg)}70%{opacity:1;transform:scale(1.25) rotate(90deg)}100%{opacity:0;transform:scale(1.6) rotate(90deg)}}
+.fps-damage-numbers{position:absolute;z-index:4;inset:0;overflow:hidden;pointer-events:none}
+.fps-damage-numbers span{position:absolute;left:0;top:0;color:#fff;font:900 17px "Space Grotesk",system-ui,sans-serif;text-shadow:0 1px 0 #000,0 0 6px #000c;will-change:transform,opacity}
+.fps-damage-numbers span.head{color:#ff5245;font-size:21px}
+.fps-damage-numbers span.kill{color:#ffd36b}
+.fps-hurt-vignette{position:absolute;z-index:3;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 52%,#c0100a 135%);opacity:var(--hurt,.6);animation:fps-hurt .55s ease-out forwards}
+@keyframes fps-hurt{to{opacity:0}}
+.fps-kill-feed div{display:flex;align-items:center;justify-content:flex-end;gap:7px;animation:fps-feed-in .18s ease-out,fps-feed-out .5s ease-in 4.8s forwards}
+.fps-kill-feed div.mine{border:1px solid #e8c378;background:#3a2a10c8}
+.fps-feed-weapon{width:38px;height:17px;color:#e9edf0}
+.fps-feed-headshot{width:15px;height:15px;color:#ff5245}
+@keyframes fps-feed-in{from{opacity:0;transform:translateX(12px)}}
+@keyframes fps-feed-out{to{opacity:0}}

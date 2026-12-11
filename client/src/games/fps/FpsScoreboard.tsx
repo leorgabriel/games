@@ -1,9 +1,11 @@
 import type { FpsTeam } from "../../../../games/fps/shared/map";
-import type { FpsSnapshotPlayer, FpsTeamScore } from "../../../../games/fps/shared/types";
-import { FPS_WEAPONS } from "../../../../games/fps/shared/weapons";
+import type { FpsRosterEntry, FpsTeamScore } from "../../../../games/fps/shared/types";
+import { FPS_WEAPONS, type FpsWeaponId } from "../../../../games/fps/shared/weapons";
 import { TEAM_NAME } from "./characterModel";
 
-type Props = { players: FpsSnapshotPlayer[]; score: FpsTeamScore; myId: string; mapName: string; clock: string; killLimit: number };
+/** Roster (nome, estatísticas) com o que muda na partida: vivo e arma na mão. */
+export type FpsScoreboardRow = FpsRosterEntry & { alive: boolean; weapon: FpsWeaponId };
+type Props = { players: FpsScoreboardRow[]; score: FpsTeamScore; myId: string; mapName: string; clock: string; killLimit: number };
 
 const ratio = (kills: number, deaths: number) => deaths ? (kills / deaths).toFixed(2) : kills ? kills.toFixed(2) : "0.00";
 

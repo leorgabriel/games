@@ -238,6 +238,40 @@ export class FpsAudio {
     this.tone(this.context.destination, { from: headshot ? 1500 : 820, to: headshot ? 1100 : 600, type: "triangle", gain: this.volume() * 0.22, decay: 0.09 });
   }
 
+  /** Confirmação de acerto no corpo: um "tick" seco e curto, sem posição (é do HUD). */
+  hitTick(): void {
+    if (!this.ready()) return;
+    const v = this.volume();
+    this.tone(this.context.destination, { from: 2300, to: 1700, type: "square", gain: v * 0.06, decay: 0.035 });
+    this.burst(this.context.destination, { frequency: 5200, q: 2.5, type: "bandpass", gain: v * 0.16, decay: 0.03 });
+  }
+
+  /** Tiro na cabeça: o "dink" metálico do capacete, dois parciais desafinados que soam juntos. */
+  headDink(): void {
+    if (!this.ready()) return;
+    const v = this.volume();
+    this.tone(this.context.destination, { from: 3150, to: 2950, type: "sine", gain: v * 0.2, decay: 0.28 });
+    this.tone(this.context.destination, { from: 4470, to: 4300, type: "sine", gain: v * 0.09, decay: 0.18 });
+    this.burst(this.context.destination, { frequency: 6500, q: 1.5, type: "highpass", gain: v * 0.14, decay: 0.025 });
+  }
+
+  /** Abate confirmado: dois toques graves subindo. */
+  killConfirm(): void {
+    if (!this.ready()) return;
+    const v = this.volume();
+    this.tone(this.context.destination, { from: 520, to: 500, type: "triangle", gain: v * 0.2, decay: 0.12 });
+    this.tone(this.context.destination, { from: 780, to: 760, type: "triangle", gain: v * 0.2, decay: 0.2, delay: 0.07 });
+  }
+
+  /** Bala batendo no cenário perto de quem ouve: estalo baixo, metálico na porta. */
+  bulletImpact(at: Vec3, metal: boolean): void {
+    if (!this.ready()) return;
+    const v = this.volume();
+    const sink = this.sink(at);
+    if (metal) this.tone(sink, { from: 1900, to: 1200, type: "triangle", gain: v * 0.08, decay: 0.12 });
+    this.burst(sink, { frequency: metal ? 3800 : 1400, q: 1.2, type: "bandpass", gain: v * 0.13, decay: 0.06 });
+  }
+
   /** Bala passando perto de quem levou o tiro. */
   whiz(at?: Vec3): void {
     if (!this.ready()) return;

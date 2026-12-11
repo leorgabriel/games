@@ -1,0 +1,584 @@
+/* Hub "Games": tokens próprios, para a hub não depender das cores fixas do style.css. */
+:root {
+  --bg: #071a16;
+  --bg-2: #0b2a22;
+  --fg: #eef5f0;
+  --muted: #a9bfb2;
+  --faint: #7d988a;
+  --accent: #f4bf59;
+  --accent-2: #c59852;
+  --surface: #ffffff0d;
+  --surface-2: #ffffff17;
+  --border: #ffffff1f;
+  --border-strong: #ffffff36;
+  --ok: #63d6a0;
+  --radius: 18px;
+  --radius-sm: 11px;
+  --shadow: 0 24px 60px #0006;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ---------- Topbar ---------- */
+.games-topbar {
+  gap: 18px;
+}
+.games-brand-mark {
+  width: 43px;
+  height: 43px;
+  flex: none;
+  filter: drop-shadow(0 5px 14px #0005);
+}
+.games-brand-mark > rect:first-child {
+  fill: #0e3a2f;
+  stroke: #deb974;
+}
+.games-brand-mark .tile {
+  fill: #eef5f0cc;
+}
+.games-brand-mark .tile.gold {
+  fill: var(--accent);
+}
+.games-brand-mark .ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.games-brand small {
+  text-transform: uppercase;
+}
+.games-nickname {
+  flex: 0 1 340px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  padding: 4px 4px 4px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #0006;
+}
+.games-nickname:focus-within {
+  border-color: #f4bf5999;
+}
+.games-nickname span {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.games-nickname input {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: #ffffff0d;
+}
+.games-nickname input:focus-visible {
+  outline-offset: 0;
+}
+
+/* ---------- Página ---------- */
+.games-hub {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 44px clamp(16px, 4vw, 40px) 72px;
+  color: var(--fg);
+}
+.hub-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
+  gap: 40px;
+  align-items: end;
+  margin-bottom: 36px;
+}
+.hub-intro h1 {
+  font-size: clamp(2.2rem, 4.4vw, 3.9rem);
+  max-width: 680px;
+  margin-bottom: 14px;
+}
+.hub-intro h1 em {
+  font-style: normal;
+  color: var(--accent);
+}
+.hub-intro p {
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.6;
+  margin: 0;
+  max-width: 560px;
+}
+.hub-join {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: linear-gradient(140deg, #ffffff12, #ffffff06);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(16px);
+}
+.hub-join label {
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+  color: #c7d6cc;
+  margin-bottom: 10px;
+}
+.hub-join-row {
+  display: flex;
+  gap: 9px;
+}
+.hub-join-row input {
+  letter-spacing: 0.3em;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.hub-join-row button {
+  flex: none;
+}
+.hub-join small {
+  display: block;
+  margin-top: 10px;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+/* ---------- Grade de jogos ---------- */
+.hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+  gap: 18px;
+}
+.hub-card {
+  --card-accent: var(--accent);
+  position: relative;
+  border-radius: var(--radius);
+  will-change: transform;
+}
+.hub-card-hit {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: linear-gradient(160deg, #ffffff10, #ffffff05);
+  box-shadow: 0 16px 40px #0005;
+  transition:
+    border-color 0.25s var(--ease),
+    box-shadow 0.25s var(--ease);
+}
+.hub-card-hit:hover,
+.hub-card-hit:focus-visible {
+  border-color: color-mix(in srgb, var(--card-accent) 65%, transparent);
+  box-shadow:
+    0 22px 50px #0007,
+    0 0 0 1px color-mix(in srgb, var(--card-accent) 35%, transparent),
+    0 0 36px color-mix(in srgb, var(--card-accent) 22%, transparent);
+}
+.hub-card-hit:focus-visible {
+  outline: 2px solid var(--card-accent);
+  outline-offset: 3px;
+}
+.hub-cover {
+  position: relative;
+  aspect-ratio: 16 / 9.5;
+  overflow: hidden;
+  background: #0003;
+}
+.hub-cover svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.5s var(--ease);
+}
+.hub-card-hit:hover .hub-cover svg {
+  transform: scale(1.04);
+}
+.hub-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 55%, #0008);
+  pointer-events: none;
+}
+.hub-tag,
+.hub-live {
+  position: absolute;
+  z-index: 1;
+  top: 10px;
+  padding: 4px 9px;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  backdrop-filter: blur(6px);
+}
+.hub-tag {
+  left: 10px;
+  background: #0009;
+  color: #f2f5ef;
+}
+.hub-live {
+  right: 10px;
+  background: color-mix(in srgb, var(--card-accent) 85%, #000);
+  color: #10130f;
+  letter-spacing: 0.06em;
+  text-transform: none;
+}
+.hub-live::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+  animation: hub-pulse 1.6s ease-in-out infinite;
+}
+.hub-card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 16px 18px 18px;
+}
+.hub-card-body h2 {
+  font-size: 1.35rem;
+  margin: 0 0 6px;
+}
+.hub-card-body p {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0 0 16px;
+}
+.hub-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+}
+.hub-players {
+  font-size: 12px;
+  color: var(--faint);
+}
+.hub-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-weight: 800;
+  font-size: 14px;
+  color: #14201a;
+  background: var(--card-accent);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--card-accent) 30%, transparent);
+  white-space: nowrap;
+}
+.hub-play b {
+  transition: transform 0.25s var(--ease);
+}
+.hub-card-hit:hover .hub-play b {
+  transform: translateX(3px);
+}
+
+/* Partes das capas que se mexem no hover. */
+.hub-cover svg g[class^="cv-"],
+.hub-cover svg g[class*=" cv-"] {
+  transition: transform 0.45s var(--ease);
+}
+.hub-card-hit:hover .cv-fan-l {
+  transform: rotate(-6deg) translate(-6px, -4px);
+}
+.hub-card-hit:hover .cv-fan-r {
+  transform: rotate(6deg) translate(6px, -4px);
+}
+.hub-card-hit:hover .cv-fan-c {
+  transform: translateY(-8px);
+}
+.hub-card-hit:hover .cv-float {
+  transform: translate(-6px, -6px) rotate(-4deg);
+}
+.hub-card-hit:hover .cv-chip-a {
+  transform: translateY(-6px);
+}
+.hub-card-hit:hover .cv-chip-b {
+  transform: translateY(-10px);
+}
+.hub-card-hit:hover .cv-chip-c {
+  transform: translateY(-4px);
+}
+.hub-card-hit:hover .cv-badge {
+  transform: scale(1.12);
+  transform-origin: 244px 128px;
+}
+.hub-card-hit:hover .cv-spread {
+  transform: translateY(-6px);
+}
+.hub-card-hit:hover .cv-near {
+  transform: translateX(-5px);
+}
+.hub-card-hit:hover .cv-far {
+  transform: translateX(-2px);
+}
+.hub-card-hit:hover .cv-crosshair {
+  transform: scale(0.8);
+  transform-origin: 160px 104px;
+}
+
+/* ---------- Salas abertas ---------- */
+.hub-rooms {
+  margin-top: 40px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: linear-gradient(140deg, #ffffff0e, #ffffff05);
+}
+.hub-rooms-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.hub-rooms-head h2 {
+  font-size: 1.2rem;
+  margin: 0;
+}
+.hub-rooms-head h2 span {
+  font: 700 12px "DM Sans", sans-serif;
+  background: #2d5246;
+  border-radius: 20px;
+  padding: 3px 8px;
+  margin-left: 6px;
+  vertical-align: 3px;
+}
+.hub-rooms-head small {
+  color: var(--faint);
+  font-size: 12px;
+}
+.hub-room-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px;
+}
+.hub-room {
+  --card-accent: var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+  color: #d9e5dc;
+  border: 1px solid #ffffff14;
+  border-radius: var(--radius-sm);
+  background: #ffffff08;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+.hub-room:hover {
+  background: #ffffff14;
+  border-color: color-mix(in srgb, var(--card-accent) 50%, transparent);
+}
+.hub-room-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--card-accent);
+  box-shadow: 0 0 10px var(--card-accent);
+}
+.hub-room-code {
+  color: var(--accent);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+.hub-room-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hub-room-state {
+  font-size: 11px;
+  color: var(--ok);
+}
+.hub-room-state.playing {
+  color: #e9b672;
+}
+.hub-room strong {
+  min-width: 34px;
+  text-align: right;
+}
+.hub-empty {
+  color: #91ac9b;
+  font-size: 14px;
+  margin: 0;
+}
+
+/* ---------- Modal de criação ---------- */
+.create-game-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+.create-game-head .create-cover {
+  width: 120px;
+  flex: none;
+  aspect-ratio: 16 / 9.5;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+.create-game-head .create-cover svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.create-game-head h2 {
+  margin: 0 0 4px;
+}
+.create-game-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.variant-switch {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.variant-switch button {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: #ffffff0a;
+  color: var(--fg);
+  font-weight: 700;
+}
+.variant-switch button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: #f4bf5926;
+  color: #ffe2a6;
+}
+.help-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -6px 0 18px;
+}
+.help-tabs button {
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 6px 12px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+.help-tabs button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: #ffe2a6;
+  background: #f4bf591f;
+}
+
+@keyframes hub-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* ---------- Responsivo ---------- */
+@media (max-width: 900px) {
+  .hub-intro {
+    grid-template-columns: 1fr;
+    gap: 22px;
+    align-items: start;
+  }
+}
+@media (max-width: 760px) {
+  .games-topbar.with-nickname {
+    height: auto;
+    min-height: 65px;
+    flex-wrap: wrap;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    row-gap: 10px;
+  }
+  .games-topbar.with-nickname .games-nickname {
+    order: 3;
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+}
+@media (max-width: 600px) {
+  .games-hub {
+    padding-top: 26px;
+  }
+  .hub-intro p {
+    font-size: 15px;
+  }
+  .hub-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .hub-room-list {
+    grid-template-columns: 1fr;
+  }
+  .hub-rooms {
+    padding: 18px 14px;
+  }
+  .hub-room-state {
+    display: none;
+  }
+  .create-game-head .create-cover {
+    width: 84px;
+  }
+}
+@media (min-width: 420px) and (max-width: 600px) {
+  .hub-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hub-card-body {
+    padding: 12px 13px 14px;
+  }
+  .hub-card-body p {
+    font-size: 13px;
+  }
+  .hub-card-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .hub-play {
+    justify-content: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hub-card,
+  .hub-card *,
+  .hub-room {
+    transition: none !important;
+    animation: none !important;
+  }
+  .hub-card-hit:hover .hub-cover svg,
+  .hub-card-hit:hover [class*="cv-"],
+  .hub-card-hit:hover .hub-play b {
+    transform: none !important;
+  }
+}

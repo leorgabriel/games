@@ -160,7 +160,50 @@ export type CharacterPose = {
   airborne: boolean;
   /** 0 a 1 decaindo desde o disparo: é o coice que se vê de fora. */
   kick: number;
+  /** Tranco de quem levou tiro (radianos): tronco para a frente (+) ou para trás (-) e de lado. */
+  flinchPitch?: number;
+  flinchRoll?: number;
+  /** Tranco extra só da cabeça (tiro na cabeça). */
+  flinchHead?: number;
+  /** 0 a 1: joelhos cedendo na queda da morte (ver `fallPose`). */
+  buckle?: number;
 };
+
+/** Duração da queda da morte. */
+export const FALL_MS = 600;
+
+/**
+ * Para que lado o corpo cai: +1 para trás, -1 para a frente. O modelo olha para -Z girado
+ * por `yaw`; um projétil que vem de frente (contra o olhar) derruba para trás.
+ */
+export function fallDirection(yaw: number, dir: { x: number; z: number }): 1 | -1 {
+  const forwardX = -Math.sin(yaw), forwardZ = -Math.cos(yaw);
+  return dir.x * forwardX + dir.z * forwardZ < 0 ? 1 : -1;
+}
+
+export type FallState = { tilt: number; buckle: number; lift: number };
+
+/**
+ * Queda procedural da morte, `elapsed` em ms desde o golpe. Os joelhos cedem primeiro, depois
+ * o corpo tomba como quem perde o apoio (acelerando) e termina deitado. `tilt` gira o avatar
+ * inteiro em torno dos pés (eixo X local; positivo é para trás) e `lift` levanta o corpo
+ * deitado para não afundar no chão.
+ */
+export function fallPose(elapsed: number, direction: 1 | -1, out: FallState): FallState {
+  const t = clamp(elapsed / FALL_MS, 0, 1);
+  out.buckle = t < 0.35 ? t / 0.35 : 1 - ((t - 0.35) / 0.65) * 0.55;
+  const u = clamp((t - 0.12) / 0.88, 0, 1);
+  const angle = (Math.PI / 2) * u * u;
+  out.tilt = direction * angle;
+  out.lift = 0.14 * Math.sin(angle);
+  return out;
+}
+
+/** Tranco ao levar tiro: sobe em 25 ms e some até 150 ms. `elapsed` em ms desde o acerto. */
+export function flinchAmount(elapsed: number): number {
+  if (elapsed < 0 || elapsed >= 150) return 0;
+  return elapsed < 25 ? elapsed / 25 : 1 - (elapsed - 25) / 125;
+}
 
 /**
  * Fase da passada por metro caminhado: um ciclo inteiro (dois passos) a cada 1,2 m. A cena
@@ -242,8 +285,8 @@ export function poseCharacter(rig: CharacterRig, pose: CharacterPose): void {
    * de repouso, e o giro de quem a segura é descontado. A conta é só com quatérnios
    * guardados, sem mexer na árvore.
    */
-  const aim = (joint: CharacterJoint, pitch: number, yaw = 0) => {
-    const wanted = turn[joint].setFromEuler(spin.set(pitch, yaw, 0, "YXZ"));
+  const aim = (joint: CharacterJoint, pitch: number, yaw = 0, roll = 0) => {
+    const wanted = turn[joint].setFromEuler(spin.set(pitch, yaw, roll, "YXZ"));
     const holder = HELD_BY[joint];
     const bone = bones[joint];
     bone.quaternion.copy(rest[joint].fromParent);
@@ -252,7 +295,13 @@ export function poseCharacter(rig: CharacterRig, pose: CharacterPose): void {
   };
 
   let drop = 0;
-  if (pose.airborne) {
+  const buckle = clamp(pose.buckle ?? 0, 0, 1);
+  if (buckle > 0) {
+    // Morrendo: o quadril despenca e os pés ficam no chão, então os joelhos dobram sozinhos.
+    drop = buckle * 0.42;
+    solveLeg(legL, rig.hip - drop, 0, -0.08, rig.thigh, rig.shin);
+    solveLeg(legR, rig.hip - drop, 0, 0.06, rig.thigh, rig.shin);
+  } else if (pose.airborne) {
     // No ar as duas pernas recolhem, a de trás mais que a da frente.
     legL.thigh = 0.55; legL.shin = -0.8;
     legR.thigh = 0.3; legR.shin = -1.1;
@@ -275,12 +324,13 @@ export function poseCharacter(rig: CharacterRig, pose: CharacterPose): void {
   // Tronco: inclina à frente ao agachar (girando na cintura), recua no coice do tiro e
   // torce de leve com a passada, que é o que tira o ar de boneco.
   const swing = pose.airborne ? 0 : Math.sin(pose.stride) * gait;
-  const lean = crouch * 0.22 - pose.kick * 0.05 + (pose.airborne ? 0 : 0.06 * gait);
+  const flinchPitch = pose.flinchPitch ?? 0, flinchRoll = pose.flinchRoll ?? 0;
+  const lean = crouch * 0.22 - pose.kick * 0.05 + (pose.airborne ? 0 : 0.06 * gait) + flinchPitch + buckle * 0.35;
   aim("hips", 0, 0);
-  aim("spine", lean, -swing * 0.09);
+  aim("spine", lean, -swing * 0.09, flinchRoll);
   // Cabeça e braços em ângulo absoluto: a cabeça olha para onde a pessoa mira, aconteça o
   // que acontecer com o tronco, e os braços seguram a arma sem sair com a torção da passada.
-  aim("head", clamp(pose.pitch * 0.75, -0.7, 0.7));
+  aim("head", clamp(pose.pitch * 0.75, -0.7, 0.7) + flinchPitch * 0.8 + (pose.flinchHead ?? 0), 0, flinchRoll * 1.2);
   const arms = lean - pose.kick * 0.16 + swing * 0.1;
   aim("armL", arms);
   aim("armR", arms);

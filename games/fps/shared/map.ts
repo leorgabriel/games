@@ -19,6 +19,29 @@ export type FpsBox = {
 export type FpsSpawn = { x: number; y?: number; z: number; yaw: number; team: FpsTeam };
 export type FpsWaypoint = { x: number; y?: number; z: number };
 
+/**
+ * Objeto só visual (barril, sacos, toldo...): não colide e não entra no servidor. `model` é um
+ * nome de FPS_PROP_MODELS; `rot` gira em torno do eixo vertical (0 = frente para +z); `y` é a
+ * altura do piso onde ele pousa.
+ */
+export type FpsProp = { model: string; x: number; y: number; z: number; rot?: number; scale?: number };
+
+/**
+ * Meia largura (x) e meia profundidade (z, a frente) de cada modelo em escala 1, em metros, para
+ * encostar os props nas paredes sem invadir os caminhos. "awning" e "pipe" são desenhados no cliente.
+ */
+export const FPS_PROP_MODELS: Record<string, { halfX: number; halfZ: number }> = {
+  barrel: { halfX: 0.32, halfZ: 0.32 }, barrelRed: { halfX: 0.28, halfZ: 0.28 },
+  crate: { halfX: 0.41, halfZ: 0.21 }, sack: { halfX: 0.23, halfZ: 0.35 },
+  pot: { halfX: 0.14, halfZ: 0.14 }, jerrycan: { halfX: 0.18, halfZ: 0.09 },
+  utilityBox: { halfX: 0.46, halfZ: 0.22 }, plant: { halfX: 0.1, halfZ: 0.1 },
+  plasticCrate: { halfX: 0.25, halfZ: 0.2 }, trashbag: { halfX: 0.26, halfZ: 0.24 },
+  /** Toldo de lona preso na parede, acima da cabeça: 2,4 m de largura, 1 m para fora. */
+  awning: { halfX: 1.2, halfZ: 0.5 },
+  /** Cano de descida encostado na parede; a escala é a altura em metros. */
+  pipe: { halfX: 0.07, halfZ: 0.07 },
+};
+
 export type FpsMap = {
   id: FpsMapId;
   name: string;
@@ -31,9 +54,40 @@ export type FpsMap = {
   model?: string;
   /** Quanto o modelo encolhe na horizontal, para acompanhar a colisão (ver `compact`). */
   modelScale?: number;
+  /** Decoração sem colisão, sempre encostada em paredes e fora das rotas. */
+  props?: FpsProp[];
 };
 
-const box = (x: number, z: number, width: number, depth: number, height: number, material: FpsBox["material"], y = 0): FpsBox => ({ x, y, z, width, depth, height, material });
+/** Fator de `compact` aplicado a Duna e Vila. */
+const COMPACT = 0.65;
+
+/**
+ * Prop encostado numa face de parede, em coordenadas da planta (antes de `compact`). `axis` é o
+ * eixo da normal da face, `face` a coordenada dela e `toward` o lado livre. A folga até a parede
+ * é medida em metros do mapa já encolhido, porque o tamanho do prop não encolhe junto.
+ * `sideways` deita o comprimento do modelo ao longo da parede (sacos).
+ */
+const against = (model: string, axis: "x" | "z", face: number, toward: 1 | -1, along: number, options: { y?: number; scale?: number; sideways?: boolean; turn?: number } = {}): FpsProp => {
+  const size = FPS_PROP_MODELS[model];
+  const scale = options.scale ?? 1;
+  // O cano usa a escala como altura: a grossura não muda.
+  const depth = (options.sideways ? size.halfX : size.halfZ) * (model === "pipe" ? 1 : scale);
+  const offset = face + toward * (depth + 0.03) / COMPACT;
+  const facing = axis === "x" ? toward * Math.PI / 2 : toward > 0 ? 0 : Math.PI;
+  return {
+    model, y: options.y ?? 0, scale, rot: facing + (options.sideways ? Math.PI / 2 : 0) + (options.turn ?? 0),
+    ...(axis === "x" ? { x: offset, z: along } : { x: along, z: offset }),
+  };
+};
+
+/** Pilha de sacos de areia: dois embaixo, um em cima, deitados ao longo da parede. */
+const sandbags = (axis: "x" | "z", face: number, toward: 1 | -1, along: number, y = 0): FpsProp[] => [
+  against("sack", axis, face, toward, along - 0.55, { y, sideways: true, turn: 0.04 }),
+  against("sack", axis, face, toward, along + 0.55, { y, sideways: true, turn: -0.05 }),
+  against("sack", axis, face, toward, along, { y: y + 0.17, sideways: true, turn: 0.1 }),
+];
+
+const box =(x: number, z: number, width: number, depth: number, height: number, material: FpsBox["material"], y = 0): FpsBox => ({ x, y, z, width, depth, height, material });
 
 /** Três degraus de 0,45 m — abaixo do stepSize de 0,4572 m, então sobe-se andando. */
 const stairs = (x: number, z: number, depth: number, material: FpsBox["material"], facing: 1 | -1 = 1): FpsBox[] =>
@@ -123,6 +177,30 @@ const dunaPlan: FpsMap = {
     { x: 42, z: -20 }, { x: 40, z: -2 }, { x: 27, z: 4 }, { x: 14, z: 4 }, { x: 14, z: 31 }, { x: 0, z: 31 },
     { x: -12, z: 38 }, { x: -19, z: 38 },
   ],
+  // Só decoração (sem colisão): tudo encostado em parede, longe da rota dos bots e dos pontos de surgimento.
+  props: [
+    // muralha norte e oeste, perto do pátio B
+    against("barrel", "z", -44, 1, -20), against("barrelRed", "z", -44, 1, -18.6, { turn: 1.1 }),
+    ...sandbags("x", -44, 1, -40),
+    against("pipe", "z", -44, 1, 10, { scale: 7.6 }), against("pipe", "x", 44, -1, 10, { scale: 7.6 }),
+    // fora do mid (oeste) e dentro dele, rente às paredes
+    against("barrel", "x", -8.75, -1, -20, { turn: 0.6 }), against("utilityBox", "x", -8.75, -1, -12),
+    against("pot", "x", -7.25, 1, -20, { scale: 2.5 }), against("jerrycan", "x", -7.25, 1, -22.2, { turn: 0.2 }),
+    against("plant", "x", 7.25, -1, 18, { scale: 2.5 }), against("trashbag", "x", 8.75, 1, 20),
+    // pátio A, do lado de dentro da parede leste
+    against("plasticCrate", "x", 37.25, -1, -22), against("plasticCrate", "x", 37.25, -1, -22, { y: 0.254, turn: 0.15 }),
+    against("jerrycan", "x", 37.25, -1, -24.5),
+    // corredor longo
+    against("barrel", "x", 20.75, 1, 30), against("barrelRed", "x", 20.75, 1, 31.4, { turn: 2.3 }),
+    against("awning", "x", 20.75, 1, 22, { y: 2.6 }),
+    ...sandbags("x", 33.25, -1, 20), against("trashbag", "x", 33.25, -1, 34),
+    // túnel e pátio B
+    against("barrel", "x", -31.25, 1, 18, { turn: 0.4 }), against("crate", "x", -20.75, -1, 10),
+    against("awning", "z", -17.75, -1, -26, { y: 2.6 }),
+    // bases
+    against("utilityBox", "z", 34.75, 1, -24), against("pipe", "z", 34.75, 1, -34, { scale: 4.6 }),
+    against("crate", "z", -33.25, 1, 28), against("barrel", "z", -33.25, 1, 31, { turn: 1.7 }),
+  ],
 };
 
 const arch = (x: number, z: number, width: number, depth: number, along: "x" | "z"): FpsBox[] => {
@@ -210,6 +288,27 @@ const vilaPlan: FpsMap = {
     { x: -40, z: 38 }, { x: -12, z: 40 }, { x: 0, z: 28 }, { x: 0, z: 4 }, { x: 0, z: -14 },
     { x: 12, z: -15 }, { x: 25, z: -16 }, { x: 40.5, z: -8 }, { x: 40.5, z: 14 }, { x: 40.5, z: 41.4 },
   ],
+  props: [
+    // frente sul dos quarteirões, do lado TR
+    against("barrel", "z", 29.5, 1, -24), against("barrelRed", "z", 29.5, 1, -22.6, { turn: 0.9 }),
+    against("awning", "z", 29.5, 1, -14, { y: 2.8 }),
+    ...sandbags("z", 32.5, 1, 14), against("crate", "z", 32.5, 1, 24), against("pipe", "z", 32.5, 1, 10, { scale: 6.8 }),
+    // corredor longo: muralha leste e parede do quarteirão
+    ...sandbags("x", 47, -1, 8), against("barrel", "x", 47, -1, 26, { turn: 0.3 }),
+    against("pipe", "x", 47, -1, -20, { scale: 7.6 }), against("awning", "x", 33.75, 1, 0, { y: 2.8 }),
+    // rua do meio
+    against("pot", "x", -5.25, 1, 24, { scale: 2.5 }), against("plant", "x", -5.25, 1, 26, { scale: 2.5 }),
+    against("awning", "x", -5.25, 1, 16, { y: 2.9 }),
+    against("utilityBox", "x", 5.25, -1, 14), against("trashbag", "x", 5.25, -1, 27),
+    // pátio A atrás da plataforma, contra a muralha norte; pátio B em cima da plataforma, contra a oeste
+    against("barrel", "z", -47, 1, 38), ...sandbags("z", -47, 1, 34),
+    against("plasticCrate", "x", -47, 1, -42, { y: 1.35 }), against("jerrycan", "x", -47, 1, -40.3, { y: 1.35 }),
+    // base CT
+    against("crate", "z", -31.75, -1, -14), against("jerrycan", "z", -31.75, -1, -9),
+    against("barrel", "z", -31.75, -1, 14), against("barrelRed", "z", -31.75, -1, 15.4, { turn: 2 }),
+    // túnel
+    against("barrel", "x", -47, 1, 4), ...sandbags("x", -47, 1, 28), against("trashbag", "x", -34, -1, 20),
+  ],
 };
 
 /**
@@ -225,11 +324,12 @@ function compact(map: FpsMap, factor: number): FpsMap {
     spawns: map.spawns.map(flat),
     waypoints: map.waypoints.map(flat),
     ...(map.model ? { modelScale: factor } : {}),
+    ...(map.props ? { props: map.props.map(flat) } : {}),
   };
 }
 
-export const dunaMap: FpsMap = compact(dunaPlan, 0.65);
-export const vilaMap: FpsMap = compact(vilaPlan, 0.65);
+export const dunaMap: FpsMap = compact(dunaPlan, COMPACT);
+export const vilaMap: FpsMap = compact(vilaPlan, COMPACT);
 
 /** No mapa encolhido um ponto da rota ficava atrás de um caixote: recua 60 cm dele. */
 const mirantePlan: FpsMap = { ...miranteMap, waypoints: miranteMap.waypoints.map((point, index) => (index === 11 ? { ...point, z: point.z - 0.6 } : point)) };

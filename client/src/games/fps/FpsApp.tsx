@@ -1,17 +1,18 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { io, type Socket } from "socket.io-client";
 import { FPS_MAP_IDS, fpsMap, type FpsMapId, type FpsTeam } from "../../../../games/fps/shared/map";
-import type { FpsChatMessage, FpsRoomConfig, FpsRoomSummary, FpsRoomView, FpsSnapshot, FpsSnapshotPlayer, FpsTeamScore } from "../../../../games/fps/shared/types";
-import { FPS_PRIMARIES, FPS_WEAPONS, FPS_DEFAULT_LOADOUT, normalizeLoadout, type FpsLoadout } from "../../../../games/fps/shared/weapons";
+import type { FpsChatMessage, FpsRoomConfig, FpsRoomSummary, FpsRoomView, FpsRosterEntry, FpsSnapshot, FpsTeamScore } from "../../../../games/fps/shared/types";
+import { FPS_PRIMARIES, FPS_WEAPONS, FPS_DEFAULT_LOADOUT, normalizeLoadout, type FpsLoadout, type FpsWeaponId } from "../../../../games/fps/shared/weapons";
 import { FpsScene } from "./FpsScene";
-import { FpsScoreboard } from "./FpsScoreboard";
+import { FpsScoreboard, type FpsScoreboardRow } from "./FpsScoreboard";
+import { NetClock } from "./netClock";
 import { MapImage, MapShowcase, WeaponImage } from "./LobbyArt";
 import { TEAM_COLOR, TEAM_NAME } from "./characterModel";
 import { lockPointer } from "./pointerLock";
 import { AK_SKINS, centimetersPer360, CROSSHAIR_COLORS, FPS_QUALITIES, loadFpsSettings, saveFpsSettings, type FpsCrosshairColor, type FpsSettings } from "./fpsSettings";
 import "./fps.css";
 
-type Props = { name: string; token: string; onExit: () => void };
+type Props = { name: string; token: string; onExit: () => void; initialJoinCode?: string };
 // Nasce com bots: criar a sala e clicar em iniciar precisa funcionar sem ajuste nenhum.
 const defaults: FpsRoomConfig = { maxPlayers: 10, durationMinutes: 5, killLimit: 0, botCount: 3, botDifficulty: "medio", mapId: "duna" };
 
@@ -22,12 +23,45 @@ const MAP_BLURB: Record<FpsMapId, string> = {
 };
 const NO_SCORE: FpsTeamScore = { ct: 0, tr: 0 };
 
+/** Feed de abates montado dos eventos `kill`: some depois de ~5 s, no máximo 5 linhas. */
+type KillFeedItem = { id: number; killer: string; victim: string; weapon: FpsWeaponId; headshot: boolean; killerTeam: FpsTeam; victimTeam: FpsTeam; mine: boolean };
+const KILL_FEED_MAX = 5;
+const KILL_FEED_MS = 5400;
+
+/** Silhuetas simples de cada arma, de perfil e apontando para a direita, em SVG inline. */
+const WEAPON_PATHS: Record<FpsWeaponId, string> = {
+  ak47: "M2 9h6l1-2h20l2 1h6v2h-6l-2 1h-6l-2 7h-4l1-7h-3l-2 3h-3l1-3H8l-6 2z",
+  m4a1: "M2 9l7-1 1-2h3V5h8v1h9l1 2h6v2h-7l-1 1h-5l-2 7h-4l1-7h-4l-2 3h-3l1-3H9l-7 2z",
+  awp: "M1 10l8-2 1-2h4V4h10v2h6l1 2h8v2h-9l-1 1h-6l-1 6h-4l1-6h-3l-2 3h-3l1-3h-3l-8 2z",
+  shotgun: "M2 10l8-2h28v2H22v1h-8l-1 4h-3l1-4h-1z M14 11h7v1h-7z",
+  knife: "M3 12c4-1 7-3 9-6h4l-1 3h20c-3 3-9 5-17 5h-4l-2 2H9l1-2H5z",
+};
+function WeaponIcon({ weapon }: { weapon: FpsWeaponId }) {
+  return <svg className="fps-feed-weapon" viewBox="0 0 44 20" role="img" aria-label={FPS_WEAPONS[weapon]?.name ?? weapon}><path d={WEAPON_PATHS[weapon] ?? WEAPON_PATHS.ak47} fill="currentColor" /></svg>;
+}
+function HeadshotIcon() {
+  return <svg className="fps-feed-headshot" viewBox="0 0 20 20" role="img" aria-label="Tiro na cabeça"><circle cx="10" cy="9" r="6" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M10 1v5M10 12v7M2 9h5M13 9h5" stroke="currentColor" strokeWidth="2" /></svg>;
+}
+
+/**
+ * Pedaço do HUD que depende do relógio (contagem, tempo, recarga). Redesenha sozinho a cada
+ * 250 ms: o resto do FpsApp (e a cena 3D) não re-renderiza por causa do relógio.
+ */
+function Ticker({ render, interval = 250 }: { render: () => ReactNode; interval?: number }) {
+  const [, setTick] = useState(0);
+  useEffect(() => { const timer = window.setInterval(() => setTick((value) => value + 1), interval); return () => window.clearInterval(timer); }, [interval]);
+  return <>{render()}</>;
+}
+
+/** Foco num campo de texto (chat, código da sala): atalhos do jogo não valem. */
+const typingIn = (event: KeyboardEvent) => event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement;
+
 const loadStoredLoadout = (): FpsLoadout => {
   try { return normalizeLoadout(JSON.parse(localStorage.getItem("fps-loadout") ?? "null")); }
   catch { return { ...FPS_DEFAULT_LOADOUT }; }
 };
 
-export default function FpsApp({ name, token, onExit }: Props) {
+export default function FpsApp({ name, token, onExit, initialJoinCode }: Props) {
   const socketRef = useRef<Socket | null>(null);
   const [connected, setConnected] = useState(false);
   const [rooms, setRooms] = useState<FpsRoomSummary[]>([]);
@@ -40,9 +74,14 @@ export default function FpsApp({ name, token, onExit }: Props) {
   const [combat, setCombat] = useState<FpsSnapshot["combat"] | null>(null);
   const [combatEvent, setCombatEvent] = useState("");
   const [mobile, setMobile] = useState(() => matchMedia("(pointer: coarse)").matches);
-  const [now, setNow] = useState(Date.now());
   const [scoreboard, setScoreboard] = useState(false);
-  const [livePlayers, setLivePlayers] = useState<FpsSnapshotPlayer[]>([]);
+  const [livePlayers, setLivePlayers] = useState<FpsScoreboardRow[]>([]);
+  // Relógio do servidor: alimentado pelos estados da sala e pelos snapshots (a cena usa o mesmo).
+  const [clock] = useState(() => new NetClock());
+  const roster = useRef<FpsRosterEntry[]>([]);
+  const noticeTimer = useRef<number | undefined>(undefined);
+  const damageTimer = useRef<number | undefined>(undefined);
+  const myIdRef = useRef("");
   const [paused, setPaused] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useState<FpsSettings>(loadFpsSettings);
@@ -54,16 +93,19 @@ export default function FpsApp({ name, token, onExit }: Props) {
   const [damageDirection, setDamageDirection] = useState<number | null>(null);
   const [loadout, setLoadout] = useState<FpsLoadout>(loadStoredLoadout);
   const [scopeLevel, setScopeLevel] = useState(0);
-  const lastCombatEvent = useRef("");
-  // Snapshots chegam 20 vezes por segundo; o HUD só redesenha quando algo visível mudou.
+  const [killFeed, setKillFeed] = useState<KillFeedItem[]>([]);
+  const feedTimers = useRef(new Set<number>());
+  const [hurt, setHurt] = useState({ key: 0, strength: 0 });
+  useEffect(() => () => { for (const timer of feedTimers.current) window.clearTimeout(timer); }, []);
+  // Snapshots chegam 60 vezes por segundo; o HUD só redesenha quando algo visível mudou.
   const combatKey = useRef("");
   const playersKey = useRef("");
 
   useEffect(() => saveFpsSettings(settings), [settings]);
   useEffect(() => { try { localStorage.setItem("fps-loadout", JSON.stringify(loadout)); } catch { /* armazenamento desativado */ } }, [loadout]);
-  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 250); return () => window.clearInterval(timer); }, []);
+  useEffect(() => () => { window.clearTimeout(noticeTimer.current); window.clearTimeout(damageTimer.current); }, []);
   useEffect(() => {
-    const down = (event: KeyboardEvent) => { if (event.code === "Tab" && room?.phase === "playing") { event.preventDefault(); setScoreboard(true); } };
+    const down = (event: KeyboardEvent) => { if (event.code === "Tab" && room?.phase === "playing" && !typingIn(event)) { event.preventDefault(); setScoreboard(true); } };
     const up = (event: KeyboardEvent) => { if (event.code === "Tab") setScoreboard(false); };
     window.addEventListener("keydown", down); window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
@@ -74,12 +116,16 @@ export default function FpsApp({ name, token, onExit }: Props) {
   }, []);
   useEffect(() => {
     const socket = io("/fps", { auth: { token }, transports: ["websocket", "polling"] }); socketRef.current = socket;
-    socket.on("connect", () => setConnected(true)); socket.on("disconnect", () => setConnected(false));
-    socket.on("rooms", setRooms); socket.on("state", setRoom); socket.on("left", () => setRoom(null));
+    // Sala escolhida na hub: entra uma vez, na primeira conexão.
+    let pendingJoin = initialJoinCode;
+    socket.on("connect", () => { setConnected(true); if (pendingJoin) { socket.emit("join", { code: pendingJoin, name }); pendingJoin = undefined; } }); socket.on("disconnect", () => setConnected(false));
+    socket.on("rooms", setRooms);
+    socket.on("state", (view: FpsRoomView) => { clock.observe(view.serverNow); myIdRef.current = view.myId; setRoom(view); });
+    socket.on("left", () => setRoom(null));
     socket.on("chat", (message: FpsChatMessage) => setChatMessages((current) => [...current.slice(-5), message]));
     socket.on("errorMessage", (message: string) => setError(message));
     return () => { socket.disconnect(); socketRef.current = null; };
-  }, [token]);
+  }, [token, clock]);
   useEffect(() => {
     if (room?.phase !== "playing" || !connected) return;
     const measure = () => { const start = performance.now(); socketRef.current?.timeout(1500).emit("latency", (failure: Error | null) => { if (!failure) setPing(Math.round(performance.now() - start)); }); };
@@ -96,7 +142,7 @@ export default function FpsApp({ name, token, onExit }: Props) {
   useEffect(() => {
     if (combat?.alive !== false) return;
     const onKey = (event: KeyboardEvent) => {
-      if (!event.code.startsWith("Digit")) return;
+      if (!event.code.startsWith("Digit") || typingIn(event)) return;
       const primary = FPS_PRIMARIES[Number(event.code.slice(5)) - 1];
       if (primary) setLoadout((current) => ({ ...current, primary }));
     };
@@ -113,28 +159,54 @@ export default function FpsApp({ name, token, onExit }: Props) {
   const map = fpsMap(room?.config.mapId ?? config.mapId);
   const teamScore = room?.match?.teamScore ?? NO_SCORE;
 
-  const handleCombat = (snapshot: FpsSnapshot) => {
+  const notice = (text: string) => {
+    setCombatEvent(text);
+    window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setCombatEvent(""), 1600);
+  };
+  /** HUD a partir do snapshot: estado próprio, placar do Tab e os eventos que viram aviso na tela. */
+  const handleCombat = useCallback((snapshot: FpsSnapshot) => {
+    const myId = myIdRef.current;
     const { combat: next } = snapshot;
     const nextCombatKey = `${next.alive}|${next.health}|${next.armor}|${next.helmet}|${next.weapon}|${next.reloadUntil}|${next.ammo[next.weapon]?.magazine}|${next.ammo[next.weapon]?.reserve}`;
     if (nextCombatKey !== combatKey.current) { combatKey.current = nextCombatKey; setCombat(next); }
-    const nextPlayersKey = snapshot.players.map((player) => `${player.id}:${player.name}:${player.kills}:${player.deaths}:${player.headshots}:${player.hits}:${player.shots}`).join("|");
-    if (nextPlayersKey !== playersKey.current) { playersKey.current = nextPlayersKey; setLivePlayers(snapshot.players); }
-    const event = snapshot.combat.event; if (!event) return;
-    const key = `${event.actorId}:${event.id}`; if (lastCombatEvent.current === key) return;
-    lastCombatEvent.current = key;
-    if (event.actorId !== room?.myId && ["death", "headshot", "hit"].includes(event.type)) {
-      setCombatEvent(event.type === "death" ? "Você foi eliminado" : event.type === "headshot" ? "TIRO NA CABEÇA" : `Você recebeu ${event.damage} de dano`);
-      const mine = snapshot.players.find((player) => player.id === room?.myId);
-      const attacker = snapshot.players.find((player) => player.id === event.actorId);
-      if (mine && attacker) {
-        const angle = Math.atan2(-(attacker.x - mine.x), -(attacker.z - mine.z)) - mine.yaw;
-        setDamageDirection(angle * 180 / Math.PI);
-        window.setTimeout(() => setDamageDirection(null), 650);
-      }
-    } else if (event.actorId === room?.myId && ["hit", "headshot", "kill"].includes(event.type)) {
-      setCombatEvent(event.type === "kill" ? "ABATE" : event.type === "headshot" ? "TIRO NA CABEÇA" : "ACERTO");
+    if (snapshot.roster) roster.current = snapshot.roster;
+    const live = new Map(snapshot.players.map((player) => [player.id, player]));
+    const nextPlayersKey = roster.current.map((entry) => `${entry.id}:${entry.name}:${entry.kills}:${entry.deaths}:${entry.headshots}:${entry.hits}:${entry.shots}:${live.get(entry.id)?.alive}:${live.get(entry.id)?.weapon}`).join("|");
+    if (nextPlayersKey !== playersKey.current) {
+      playersKey.current = nextPlayersKey;
+      setLivePlayers(roster.current.flatMap((entry) => { const player = live.get(entry.id); return player ? [{ ...entry, alive: player.alive, weapon: player.weapon }] : []; }));
     }
-  };
+    for (const event of snapshot.events) {
+      if (event.type === "hit" && event.victim === myId && !event.killed) {
+        notice(event.headshot ? "TIRO NA CABEÇA" : `Você recebeu ${event.damage} de dano`);
+        const mine = live.get(myId), attacker = live.get(event.shooter);
+        if (mine && attacker) {
+          const angle = Math.atan2(-(attacker.x - mine.x), -(attacker.z - mine.z)) - mine.yaw;
+          setDamageDirection(angle * 180 / Math.PI);
+          window.clearTimeout(damageTimer.current);
+          damageTimer.current = window.setTimeout(() => setDamageDirection(null), 650);
+        }
+      }
+      if (event.type === "hit" && event.victim === myId) setHurt((value) => ({ key: value.key + 1, strength: Math.min(1, .35 + event.damage / 60) }));
+      if (event.type === "kill") {
+        if (event.victim === myId) notice("Você foi eliminado");
+        // O abate do próprio tiro aparece no hitmarker (animação de kill); aqui vai para o feed.
+        const nameOf = (id: string) => roster.current.find((entry) => entry.id === id)?.name ?? "?";
+        const item: KillFeedItem = {
+          id: event.id, killer: nameOf(event.killer), victim: nameOf(event.victim), weapon: event.weapon, headshot: event.headshot,
+          killerTeam: event.killerTeam, victimTeam: event.victimTeam, mine: event.killer === myId || event.victim === myId,
+        };
+        setKillFeed((current) => current.some((entry) => entry.id === item.id) ? current : [item, ...current].slice(0, KILL_FEED_MAX));
+        const timer = window.setTimeout(() => { feedTimers.current.delete(timer); setKillFeed((current) => current.filter((entry) => entry.id !== item.id)); }, KILL_FEED_MS);
+        feedTimers.current.add(timer);
+      }
+    }
+  }, []);
+  const onPause = useCallback(() => setPaused(true), []);
+  const onFps = useCallback((value: number, scale: number) => { setFps(value); setRenderScale(scale); }, []);
+  const onChatOpen = useCallback(() => setChatOpen(true), []);
+  const onLockChange = useCallback((value: boolean) => { setLocked(value); if (value) setPaused(false); }, []);
 
   const renderPicker = (showKeys = false) => (
     <div className="fps-loadout">
@@ -160,25 +232,27 @@ export default function FpsApp({ name, token, onExit }: Props) {
     </div>
   );
 
-  const clock = room?.phase === "countdown"
-    ? `COMEÇA EM ${Math.max(1, Math.ceil(((room.match?.countdownEndsAt ?? now) - now) / 1000))}`
-    : `${Math.max(0, Math.ceil(((room?.match?.endsAt ?? now) - now) / 1000))}s`;
+  /** Prazos do servidor contados no relógio do servidor (nunca com o Date.now() daqui). */
+  const secondsUntil = (deadline: number | undefined) => deadline === undefined ? 0 : (deadline - clock.serverNow()) / 1000;
+  const clockText = () => room?.phase === "countdown"
+    ? `COMEÇA EM ${Math.max(1, Math.ceil(secondsUntil(room.match?.countdownEndsAt)))}`
+    : `${Math.max(0, Math.ceil(secondsUntil(room?.match?.endsAt)))}s`;
 
   return <main className={`fps-root ${room && room.phase !== "lobby" ? "fps-in-game" : ""}`}>
     {room && room.phase !== "lobby" && room.phase !== "finished" ? <>
       {mobile ? <div className="fps-mobile"><div className="fps-mark">✧</div><h1>FPS no computador</h1><p>Este modo usa teclado e mouse. Abra a sala em um computador para explorar o mapa.</p><button onClick={room.host ? () => send("returnLobby") : leave}>Voltar ao lobby</button></div> : <>
-        <FpsScene key={settings.quality} socket={socketRef.current} myId={room.myId} myIndex={room.myIndex} ping={ping}
+        <FpsScene key={settings.quality} socket={socketRef.current} myId={room.myId} clock={clock}
           mapId={room.config.mapId} myTeam={myTeam}
           enabled={room.phase === "playing"} paused={paused} settings={settings} loadout={loadout}
-          onPause={() => setPaused(true)} onFps={(value, scale) => { setFps(value); setRenderScale(scale); }} onChatOpen={() => setChatOpen(true)} onScope={setScopeLevel}
-          onLockChange={(value) => { setLocked(value); if (value) setPaused(false); }} onCombat={handleCombat} />
+          onPause={onPause} onFps={onFps} onChatOpen={onChatOpen} onScope={setScopeLevel}
+          onLockChange={onLockChange} onCombat={handleCombat} />
 
         {scopeLevel > 0 && <div className="fps-scope" aria-hidden="true"><i /><i /><span /></div>}
         {damageDirection !== null && <div className="fps-damage-indicator" style={{ "--damage-angle": `${damageDirection}deg` } as CSSProperties} aria-hidden="true">◆</div>}
 
         {/* topo: relógio e placar, como no HUD do 1.6 */}
         <div className="fps-hud-top">
-          <div className="fps-hud-clock"><small>{room.phase === "countdown" ? "PREPARE-SE" : "TEMPO"}</small><strong>{clock}</strong></div>
+          <div className="fps-hud-clock"><small>{room.phase === "countdown" ? "PREPARE-SE" : "TEMPO"}</small><strong><Ticker render={clockText} /></strong></div>
           <div className="fps-team-strip">
             <span className={`fps-team-ct${myTeam === "ct" ? " mine" : ""}`}><i>CT</i><b>{teamScore.ct}</b></span>
             <em>{room.config.killLimit ? `até ${room.config.killLimit}` : "x"}</em>
@@ -191,8 +265,14 @@ export default function FpsApp({ name, token, onExit }: Props) {
           </div>
         </div>
 
-        <div className="fps-kill-feed">{room.match?.feed.slice(0, 4).map((item) =>
-          <div key={item.id}><span style={{ color: TEAM_COLOR[item.actorTeam] }}>{item.actor}</span> <i>{FPS_WEAPONS[item.weapon]?.name ?? item.weapon}</i>{item.headshot ? <b className="fps-feed-hs"> ✦ HS</b> : null} <span style={{ color: TEAM_COLOR[item.targetTeam] }}>{item.target}</span></div>)}
+        {hurt.key > 0 && <div key={hurt.key} className="fps-hurt-vignette" style={{ "--hurt": hurt.strength } as CSSProperties} aria-hidden="true" />}
+        <div className="fps-kill-feed" data-testid="fps-kill-feed">{killFeed.map((item) =>
+          <div key={item.id} className={item.mine ? "mine" : undefined}>
+            <span style={{ color: TEAM_COLOR[item.killerTeam] }}>{item.killer}</span>
+            <WeaponIcon weapon={item.weapon} />
+            {item.headshot && <HeadshotIcon />}
+            <span style={{ color: TEAM_COLOR[item.victimTeam] }}>{item.victim}</span>
+          </div>)}
         </div>
         <div className="fps-chat-feed">{chatMessages.map((message) => <div key={message.id}><b>{message.name}:</b> {message.text}</div>)}</div>
         {chatOpen && <form className="fps-chat-input" onSubmit={(event) => { event.preventDefault(); if (chatText.trim()) send("chat", chatText.trim()); setChatText(""); setChatOpen(false); }}>
@@ -206,7 +286,7 @@ export default function FpsApp({ name, token, onExit }: Props) {
             <div className="fps-vital"><span>✚</span><strong>{combat?.health ?? 100}</strong></div>
             <div className="fps-vital fps-armor"><span>{combat?.helmet ? "⛨" : "⛉"}</span><strong>{combat?.armor ?? 100}</strong></div>
           </div>
-          <div className="fps-hud-center-note">{combat?.reloadUntil && combat.reloadUntil > now ? "RECARREGANDO…" : ""}</div>
+          <div className="fps-hud-center-note"><Ticker interval={100} render={() => combat?.reloadUntil && secondsUntil(combat.reloadUntil) > 0 ? "RECARREGANDO…" : ""} /></div>
           <div className="fps-ammo" data-testid="fps-ammo">
             <strong>{combat ? combat.ammo[combat.weapon].magazine : "—"}</strong>
             <em>{combat ? combat.ammo[combat.weapon].reserve : "—"}</em>
@@ -274,6 +354,7 @@ export default function FpsApp({ name, token, onExit }: Props) {
               <small>A resolução da cena se ajusta sozinha para manter o jogo fluido. "Desempenho" desliga o antisserrilhado e o áudio binaural.</small>
             </div>
             <label className="fps-setting-check"><input type="checkbox" checked={settings.announcer} onChange={(event) => setSettings({ ...settings, announcer: event.target.checked })} /> Voz de "Headshot!" ao matar com tiro na cabeça</label>
+            <label className="fps-setting-check"><input type="checkbox" checked={settings.damageNumbers} onChange={(event) => setSettings({ ...settings, damageNumbers: event.target.checked })} /> Números de dano no ponto do acerto</label>
             <label className="fps-setting-check"><input type="checkbox" checked={settings.showStats} onChange={(event) => setSettings({ ...settings, showStats: event.target.checked })} /> Mostrar FPS e ping</label>
             <button className="fps-secondary" onClick={() => setSettingsOpen(false)}>Voltar</button>
           </> : <>
@@ -284,9 +365,9 @@ export default function FpsApp({ name, token, onExit }: Props) {
           </>}
         </section></div>}
 
-        {room.phase === "countdown" && <div className="fps-countdown"><small>A PARTIDA COMEÇA EM</small><strong>{Math.max(1, Math.ceil(((room.match?.countdownEndsAt ?? now) - now) / 1000))}</strong></div>}
-        {scoreboard && <FpsScoreboard players={livePlayers} score={teamScore} myId={room.myId} mapName={map.name} clock={clock} killLimit={room.config.killLimit} />}
-        {!locked && <div className="fps-lock-panel">
+        {room.phase === "countdown" && <div className="fps-countdown"><small>A PARTIDA COMEÇA EM</small><strong><Ticker render={() => Math.max(1, Math.ceil(secondsUntil(room.match?.countdownEndsAt)))} /></strong></div>}
+        {scoreboard && <Ticker render={() => <FpsScoreboard players={livePlayers} score={teamScore} myId={room.myId} mapName={map.name} clock={clockText()} killLimit={room.config.killLimit} />} />}
+        {!locked && combat?.alive !== false && <div className="fps-lock-panel">
           <span>{map.name.toUpperCase()} · <b style={{ color: TEAM_COLOR[myTeam] }}>{TEAM_NAME[myTeam]}</b></span>
           <h1>Entre na arena.</h1>
           <p>Clique no cenário para capturar o mouse e começar.</p>

@@ -1,5 +1,5 @@
 {
-  "name": "truco-lan",
+  "name": "games-lan",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -30,6 +30,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
     "@types/express": "^4.17.21",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
@@ -38,11 +39,10 @@
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
     "prettier": "^3.10.1",
+    "sharp": "^0.35.6",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
     "vite": "^6.0.5",
     "vitest": "^3.0.0"
   }
 }
-
-

@@ -98,6 +98,8 @@ describe("IA de bots FPS", () => {
         // Alvo imortal e imóvel: isola a mira do bot de tudo o mais.
         alvo.alive = true; alvo.health = 100; alvo.armor = 100;
         alvo.body.x = -40 + distancia; alvo.body.z = 38; alvo.body.vx = 0; alvo.body.vz = 0;
+        // O bot também fica no lugar: senão, na espera da reação, ele anda até o alvo e a distância do teste se perde.
+        bot.body.x = -40; bot.body.z = 38; bot.body.vx = 0; bot.body.vz = 0;
         advanceFpsBots(world, players, brains, nivel, 1000 + tick * (1000 / 60));
         advanceFpsWorld(world, players);
       }
@@ -115,6 +117,47 @@ describe("IA de bots FPS", () => {
     // Mais longe todos erram mais: ninguém vira atirador perfeito à distância.
     expect(bench("dificil", 35)).toBeLessThan(media.dificil);
     expect(media.dificil).toBeLessThan(perto.dificil);
+  });
+
+  it("anda na velocidade de um jogador (uma entrada por tick, não uma a cada 100 ms)", () => {
+    const world = createFpsWorld(players);
+    const bot = world.actors.get("bot")!, alvo = world.actors.get("alvo")!;
+    // Sem inimigo vivo: o bot só patrulha.
+    alvo.alive = false; alvo.respawnAt = 0;
+    const brains = createFpsBotBrains(players);
+    const tick = 1000 / 60;
+    let travelled = 0, best = 0;
+    const window: { x: number; z: number }[] = [];
+    for (let step = 0; step < 60 * 6; step++) {
+      const at = 1000 + step * tick;
+      advanceFpsBots(world, players, brains, "medio", at);
+      const before = { x: bot.body.x, z: bot.body.z };
+      advanceFpsWorld(world, players, at);
+      travelled += Math.hypot(bot.body.x - before.x, bot.body.z - before.z);
+      // Melhor trecho de 1 s em linha reta (deslocamento líquido, não o caminho).
+      window.push({ x: bot.body.x, z: bot.body.z });
+      if (window.length > 60) window.shift();
+      if (window.length === 60) best = Math.max(best, Math.hypot(window[59].x - window[0].x, window[59].z - window[0].z) / (59 / 60));
+    }
+    expect(bot.queue.length).toBeLessThanOrEqual(1);
+    expect(best).toBeGreaterThanOrEqual(4);
+    expect(travelled / 6).toBeGreaterThan(3);
+  });
+
+  it("abate de bot entra no feed e no placar do time", () => {
+    const world = createFpsWorld(players);
+    const bot = world.actors.get("bot")!, alvo = world.actors.get("alvo")!;
+    const brains = createFpsBotBrains(players);
+    for (let step = 0; step < 60 * 20 && alvo.alive; step++) {
+      bot.body.x = -40; bot.body.z = 38; bot.body.vx = 0; bot.body.vz = 0;
+      alvo.body.x = -34; alvo.body.z = 38; alvo.body.vx = 0; alvo.body.vz = 0;
+      const at = 1000 + step * (1000 / 60);
+      advanceFpsBots(world, players, brains, "dificil", at);
+      advanceFpsWorld(world, players, at);
+    }
+    expect(alvo.alive).toBe(false);
+    expect(world.teamScore.tr).toBe(1);
+    expect(world.feed[0]).toMatchObject({ actor: "Bot 1", target: "Humano", actorTeam: "tr" });
   });
 
   it("com pouca vida procura um ponto fora da vista do inimigo", () => {

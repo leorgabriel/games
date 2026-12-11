@@ -40,7 +40,8 @@ export const RECOIL_PATTERNS: Record<FpsWeaponId, [number, number][]> = {
 export const AIR_SPREAD_MULTIPLIER = 4;
 
 export type FpsRecoilState = { shotIndex: number; lastShotAt: number };
-export type FpsAimState = { speed: number; grounded: boolean; crouched: boolean; shotIndex: number };
+/** `scoped`: luneta em uso (só conta nas armas com zoom). */
+export type FpsAimState = { speed: number; grounded: boolean; crouched: boolean; shotIndex: number; scoped?: boolean };
 
 /** Índice do próximo tiro, já considerando a recuperação por tempo sem atirar. */
 export function nextShotIndex(weaponId: FpsWeaponId, state: FpsRecoilState, at: number): number {
@@ -65,6 +66,7 @@ export function inaccuracy(weaponId: FpsWeaponId, state: FpsAimState): number {
   const weapon = FPS_WEAPONS[weaponId];
   const moving = Math.min(1, Math.max(0, state.speed) / FPS_PHYSICS.maxSpeed);
   let cone = weapon.baseSpread + weapon.moveSpread * moving + weapon.spreadPerShot * Math.max(0, state.shotIndex);
+  if (weapon.zoom && !state.scoped) cone += weapon.unscopedSpread ?? 0;
   if (!state.grounded) return (cone + weapon.moveSpread) * AIR_SPREAD_MULTIPLIER;
   if (state.crouched && state.speed < 0.5) cone *= weapon.crouchFactor;
   return cone;

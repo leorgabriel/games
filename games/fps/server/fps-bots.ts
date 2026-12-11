@@ -4,8 +4,10 @@ import { chestHeight, eyeHeight } from "../shared/hitboxes.js";
 import { FPS_PHYSICS, horizontalSpeed } from "../shared/movement.js";
 import { nextShotIndex, recoilAt } from "../shared/recoil.js";
 import type { FpsBotDifficulty, FpsCombatAction, FpsInputPacket, FpsPlayer } from "../shared/types.js";
+import type { FpsInput } from "../shared/movement.js";
 import { FPS_WEAPONS, type FpsLoadout, type FpsWeaponId } from "../shared/weapons.js";
 import { combatAction, queueFpsInput, type FpsActor, type FpsWorld } from "./fps-world.js";
+import { fpsNow } from "./fps-clock.js";
 
 /** `y` é a altura do piso (0 no chão); os mapas de vários níveis precisam dela. */
 type Point = { x: number; y?: number; z: number };
@@ -33,6 +35,8 @@ export type FpsBotBrain = {
   /** Quantas conferências seguidas sem sair do lugar: escala de passo de lado, a pulo, a nova rota. */
   stuckCount: number;
   lastHitEvent: number;
+  /** Comando decidido no último pensamento: repetido a cada tick até o próximo (sem o pulo). */
+  command?: { input: FpsInput; pitch: number };
 };
 
 /**
@@ -176,15 +180,22 @@ function detour(map: FpsMap, self: Point, goal: Point): Point {
   return best;
 }
 
-export function advanceFpsBots(world: FpsWorld, players: FpsPlayer[], brains: Map<string, FpsBotBrain>, difficulty: FpsBotDifficulty, at = Date.now()): void {
+export function advanceFpsBots(world: FpsWorld, players: FpsPlayer[], brains: Map<string, FpsBotBrain>, difficulty: FpsBotDifficulty, at = fpsNow()): void {
   const skill = tuning[difficulty];
   const map = world.map;
   for (const player of players) {
     if (!player.isBot) continue;
     const actor = world.actors.get(player.id), brain = brains.get(player.id);
-    if (!actor || !brain || at < brain.thinkAt) continue;
+    if (!actor || !brain) continue;
     // Morto: ao renascer recomeça a rota a partir de onde nasceu.
-    if (!actor.alive) { brain.mode = "patrol"; brain.lastSeen = undefined; brain.cover = undefined; brain.waypoint = -1; brain.targetId = undefined; continue; }
+    if (!actor.alive) { brain.mode = "patrol"; brain.lastSeen = undefined; brain.cover = undefined; brain.waypoint = -1; brain.targetId = undefined; brain.command = undefined; continue; }
+    // Pensar (visão, rota, mira) é caro e acontece a cada 100 ms; entre um pensamento e outro
+    // o bot repete o último comando a cada tick, como um jogador segurando as teclas. Antes
+    // ele mandava uma entrada só a cada 100 ms, e o servidor andava um passo em seis.
+    if (at < brain.thinkAt) {
+      if (brain.command) queueFpsInput(actor, { seq: ++brain.seq, input: { ...brain.command.input, jump: false }, pitch: brain.command.pitch }, at);
+      continue;
+    }
     brain.thinkAt = at + 100;
     if (brain.waypoint < 0) brain.waypoint = nearestWaypoint(map, { x: actor.body.x, y: actor.body.y, z: actor.body.z }, brain.routeStep);
 
@@ -209,10 +220,10 @@ export function advanceFpsBots(world: FpsWorld, players: FpsPlayer[], brains: Ma
       if (fpsHasLineOfSight(eye, chest, map)) { target = candidate; targetActor = other; targetDistance = distance; }
     }
     // Levou tiro de alguém que não vê: vira para lá.
-    const event = actor.event;
-    if (event && event.id !== brain.lastHitEvent && event.targetId === actor.id && (event.type === "hit" || event.type === "headshot")) {
-      brain.lastHitEvent = event.id;
-      const attacker = world.actors.get(event.actorId);
+    const damage = actor.lastDamage;
+    if (damage && damage.eventId !== brain.lastHitEvent) {
+      brain.lastHitEvent = damage.eventId;
+      const attacker = world.actors.get(damage.by);
       if (attacker && !target) brain.lastSeen = { x: attacker.body.x, z: attacker.body.z, at };
     }
 
@@ -321,6 +332,7 @@ export function advanceFpsBots(world: FpsWorld, players: FpsPlayer[], brains: Ma
     } else { brain.stuckAt = 0; brain.stuckCount = 0; }
 
     const input: FpsInputPacket = { seq: ++brain.seq, input: { forward, right, yaw, jump, crouch, walk }, pitch };
+    brain.command = { input: input.input, pitch };
     queueFpsInput(actor, input, at);
 
     /** Mira, compensa o recuo e dispara em rajadas; entre elas, passo de lado (A-D) para não ser alvo fácil. */
@@ -361,8 +373,8 @@ export function advanceFpsBots(world: FpsWorld, players: FpsPlayer[], brains: Ma
       if (!pausing && at >= brain.fireAt && horizontalSpeed(actor.body) < 1.2 && (ammo.magazine > 0 || melee) && !reloading) {
         // Só atira parado de verdade: evita gastar o pente no cone de corrida.
         const shot: FpsCombatAction = melee
-          ? { type: "fire", seq: ++brain.combatSeq, yaw, pitch, shotAt: at, heavy: true }
-          : { type: "fire", seq: ++brain.combatSeq, yaw, pitch, shotAt: at };
+          ? { type: "fire", seq: ++brain.combatSeq, yaw, pitch, heavy: true }
+          : { type: "fire", seq: ++brain.combatSeq, yaw, pitch };
         combatAction(world, players, player.id, shot, at);
         brain.fireAt = at + weapon.fireMs;
         if (--brain.burstLeft <= 0) { brain.burstLeft = skill.burst; brain.holdUntil = at + skill.pause; brain.strafe = brain.strafe === 1 ? -1 : 1; }
