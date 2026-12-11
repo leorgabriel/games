@@ -367,7 +367,7 @@ export default function FpsApp({ name, token, onExit, initialJoinCode }: Props) 
 
         {room.phase === "countdown" && <div className="fps-countdown"><small>A PARTIDA COMEÇA EM</small><strong><Ticker render={() => Math.max(1, Math.ceil(secondsUntil(room.match?.countdownEndsAt)))} /></strong></div>}
         {scoreboard && <Ticker render={() => <FpsScoreboard players={livePlayers} score={teamScore} myId={room.myId} mapName={map.name} clock={clockText()} killLimit={room.config.killLimit} />} />}
-        {!locked && <div className="fps-lock-panel">
+        {!locked && combat?.alive !== false && <div className="fps-lock-panel">
           <span>{map.name.toUpperCase()} · <b style={{ color: TEAM_COLOR[myTeam] }}>{TEAM_NAME[myTeam]}</b></span>
           <h1>Entre na arena.</h1>
           <p>Clique no cenário para capturar o mouse e começar.</p>
