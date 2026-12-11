@@ -72,8 +72,9 @@ describe("recuo e precisão", () => {
     expect(decimo).toBeGreaterThan(primeiro);
   });
 
-  it("a AWP parada é muito mais precisa que a MP5", () => {
-    expect(inaccuracy("awp", still)).toBeLessThan(inaccuracy("shotgun", still));
+  it("a AWP parada e com a luneta é muito mais precisa que a escopeta; sem a luneta, não", () => {
+    expect(inaccuracy("awp", { ...still, scoped: true })).toBeLessThan(inaccuracy("shotgun", still));
+    expect(inaccuracy("awp", still)).toBeGreaterThan(inaccuracy("awp", { ...still, scoped: true }) * 20);
   });
 
   it("o desvio é reproduzível e fica dentro do cone", () => {

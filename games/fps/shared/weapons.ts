@@ -42,24 +42,28 @@ export type FpsWeapon = {
   /** Golpe forte da faca; pelas costas é execução. */
   heavyDamage?: number;
   heavyFireMs?: number;
+  /** Tempo de saque: depois de trocar para esta arma, só atira passado este tempo. */
+  deployMs: number;
+  /** Cone extra (rad) sem a luneta, nas armas que têm zoom: a AWP sem mira é loteria. */
+  unscopedSpread?: number;
 };
 
 export const FPS_WEAPONS: Record<FpsWeaponId, FpsWeapon> = {
   ak47: { id: "ak47", name: "AK-74", slot: "primary", damage: 36, armorRatio: 1.4, magazine: 30, reserve: 90, reloadMs: 2500, fireMs: 100, range: 85, pellets: 1, automatic: true,
-    baseSpread: 0.0012, moveSpread: 0.085, spreadPerShot: 0.0022, crouchFactor: 0.7, recoilRecoverMs: 350, recoilScale: 0.0283, punch: 0.013 },
+    baseSpread: 0.0012, moveSpread: 0.085, spreadPerShot: 0.0022, crouchFactor: 0.7, recoilRecoverMs: 350, recoilScale: 0.0283, punch: 0.013, deployMs: 450 },
   m4a1: { id: "m4a1", name: "M4", slot: "primary", damage: 33, armorRatio: 1.4, magazine: 30, reserve: 90, reloadMs: 3100, fireMs: 90, range: 90, pellets: 1, automatic: true,
-    baseSpread: 0.001, moveSpread: 0.075, spreadPerShot: 0.0017, crouchFactor: 0.7, recoilRecoverMs: 330, recoilScale: 0.024, punch: 0.011 },
+    baseSpread: 0.001, moveSpread: 0.075, spreadPerShot: 0.0017, crouchFactor: 0.7, recoilRecoverMs: 330, recoilScale: 0.024, punch: 0.011, deployMs: 450 },
   // Ferrolho manual: o `fireMs` longo e o `punch` alto são o preço de cada tiro. Insistir rápido
   // joga a mira para cima pelo padrão de `recoil.ts`, então o segundo tiro seguido é perdido.
   awp: { id: "awp", name: "AWP", slot: "primary", damage: 115, armorRatio: 1.95, magazine: 7, reserve: 28, reloadMs: 3000, fireMs: 1460, range: 140, pellets: 1, automatic: false,
-    baseSpread: 0.0002, moveSpread: 0.22, spreadPerShot: 0.02, crouchFactor: 0.5, recoilRecoverMs: 1200, recoilScale: 0.14, punch: 0.058, action: "bolt", zoom: [40, 10] },
+    baseSpread: 0.0002, moveSpread: 0.22, spreadPerShot: 0.02, crouchFactor: 0.5, recoilRecoverMs: 1200, recoilScale: 0.14, punch: 0.058, action: "bolt", zoom: [40, 10], deployMs: 1100, unscopedSpread: 0.07 },
   // Escopeta de bomba: 9 bagos de 24 por disparo, abertos num cone fixo. De perto derruba,
   // longe espalha (o alcance curto corta os bagos perdidos).
   shotgun: { id: "shotgun", name: "Remington 31", slot: "primary", damage: 24, armorRatio: 1, magazine: 6, reserve: 30, reloadMs: 3200, fireMs: 880, range: 32, pellets: 9, automatic: false,
-    baseSpread: 0.05, moveSpread: 0.03, spreadPerShot: 0, crouchFactor: 0.85, recoilRecoverMs: 900, recoilScale: 0.05, punch: 0.046, action: "pump" },
+    baseSpread: 0.05, moveSpread: 0.03, spreadPerShot: 0, crouchFactor: 0.85, recoilRecoverMs: 900, recoilScale: 0.05, punch: 0.046, action: "pump", deployMs: 600 },
   // armorRatio 2 faz a lâmina ignorar o kevlar: a execução pelas costas mata mesmo com colete.
   knife: { id: "knife", name: "Karambit", slot: "melee", damage: 25, armorRatio: 2, magazine: 0, reserve: 0, reloadMs: 0, fireMs: 400, range: 1.5, pellets: 1, automatic: false,
-    baseSpread: 0, moveSpread: 0, spreadPerShot: 0, crouchFactor: 1, recoilRecoverMs: 0, recoilScale: 0, punch: 0, heavyDamage: 180, heavyFireMs: 1100 },
+    baseSpread: 0, moveSpread: 0, spreadPerShot: 0, crouchFactor: 1, recoilRecoverMs: 0, recoilScale: 0, punch: 0, heavyDamage: 180, heavyFireMs: 1100, deployMs: 300 },
 };
 
 export const FPS_PRIMARIES: FpsWeaponId[] = ["ak47", "m4a1", "awp", "shotgun"];

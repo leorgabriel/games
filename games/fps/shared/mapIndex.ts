@@ -38,9 +38,10 @@ function nextMark(grid: Grid): number {
 }
 
 /** Caixas que podem tocar o retângulo [minX, maxX] × [minZ, maxZ]. */
-export function boxesInRect(map: FpsMap, minX: number, maxX: number, minZ: number, maxZ: number): FpsBox[] {
+export function boxesInRect(map: FpsMap, minX: number, maxX: number, minZ: number, maxZ: number, out: FpsBox[] = []): FpsBox[] {
   if (map.boxes.length <= SMALL_MAP) return map.boxes;
-  const grid = gridOf(map), mark = nextMark(grid), out: FpsBox[] = [];
+  const grid = gridOf(map), mark = nextMark(grid);
+  out.length = 0;
   const c0 = Math.max(0, Math.floor((minX - grid.minX) / CELL)), c1 = Math.min(grid.columns - 1, Math.floor((maxX - grid.minX) / CELL));
   const r0 = Math.max(0, Math.floor((minZ - grid.minZ) / CELL)), r1 = Math.min(grid.rows - 1, Math.floor((maxZ - grid.minZ) / CELL));
   for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
@@ -52,10 +53,19 @@ export function boxesInRect(map: FpsMap, minX: number, maxX: number, minZ: numbe
   return out;
 }
 
-/** Cópia do mapa só com as caixas perto de (x, z): para os vários testes de um passo de movimento. */
+/** Vista reaproveitada por mapa: `mapNear` não cria objeto nem lista a cada passo de movimento. */
+const nearViews = new WeakMap<FpsMap, FpsMap>();
+
+/**
+ * O mapa só com as caixas perto de (x, z): para os vários testes de um passo de movimento.
+ * Devolve sempre a mesma vista (reescrita a cada chamada): use-a antes da próxima chamada.
+ */
 export function mapNear(map: FpsMap, x: number, z: number, margin: number): FpsMap {
   if (map.boxes.length <= SMALL_MAP) return map;
-  return { ...map, boxes: boxesInRect(map, x - margin, x + margin, z - margin, z + margin) };
+  let view = nearViews.get(map);
+  if (!view) { view = { ...map, boxes: [] }; nearViews.set(map, view); }
+  boxesInRect(map, x - margin, x + margin, z - margin, z + margin, view.boxes);
+  return view;
 }
 
 /**

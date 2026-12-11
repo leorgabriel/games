@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ACTIVE_MAP } from "../shared/map";
 import { FPS_PHYSICS } from "../shared/movement";
 import type { FpsPlayer } from "../shared/types";
-import { advanceFpsWorld, chooseFpsSpawn, combatAction, createFpsWorld, respawnFpsActor, type FpsActor } from "./fps-world";
+import { advanceFpsWorld, applyFpsLoadout, chooseFpsSpawn, combatAction, createFpsWorld, respawnFpsActor, rewindActor, type FpsActor } from "./fps-world";
 
 const players: FpsPlayer[] = [0, 1].map((n) => ({ id: `p${n}`, token: `secret${n}`, name: `P${n}`, ready: true, connected: true, color: "#fff", team: n === 0 ? "ct" as const : "tr" as const }));
-const fire = (seq: number, pitch = 0, shotAt = 1000) => ({ type: "fire" as const, seq, yaw: 0, pitch, shotAt });
+const fire = (seq: number, pitch = 0, viewAt = 1000) => ({ type: "fire" as const, seq, yaw: 0, pitch, viewAt });
 
 /**
  * Atirador e alvo frente a frente em campo aberto: o atirador em (x, 0) olhando para -z
@@ -34,7 +34,7 @@ describe("combate FPS autoritativo", () => {
     // AK no peito com kevlar: 36 * 0,7 = 25 de dano.
     expect(target.health).toBe(75);
     expect(target.armor).toBeLessThan(100);
-    expect(target.event?.type).toBe("hit");
+    expect(world.events.find((event) => event.type === "hit")).toMatchObject({ shooter: "p0", victim: "p1", damage: 25, region: "chest", headshot: false, killed: false });
     expect(shooter.ammo.ak47.magazine).toBe(29);
     expect(shooter.hits).toBe(1);
     expect(shooter.shots).toBe(1);
@@ -43,7 +43,7 @@ describe("combate FPS autoritativo", () => {
   it("tiro na cabeça de AK mata de uma vez mesmo com capacete", () => {
     const { world, target } = duel();
     expect(combatAction(world, players, "p0", fire(1, aimAtHead(10)), 1000)).toBe(true);
-    expect(target.event?.type).toBe("death");
+    expect(world.events.find((event) => event.type === "kill")).toMatchObject({ killer: "p0", victim: "p1", weapon: "ak47", headshot: true });
     expect(target.alive).toBe(false);
     expect(target.health).toBe(0);
     expect(world.actors.get("p0")!.headshots).toBe(1);
@@ -121,10 +121,17 @@ describe("combate FPS autoritativo", () => {
     expect(shooter.ammo.ak47.reserve).toBe(60);
   });
 
-  it("o loadout escolhido vale na próxima vida", () => {
+  it("o loadout escolhido vale na próxima vida, sem trocar a arma nem recarregar agora", () => {
     const { world, shooter } = duel();
+    shooter.ammo.ak47.magazine = 3;
     expect(combatAction(world, players, "p0", { type: "loadout", primary: "awp" }, 1000)).toBe(true);
     expect(shooter.loadout).toEqual({ primary: "awp" });
+    // Vivo: continua com a AK e a munição que tinha; a AWP nem pode ser sacada nesta vida.
+    expect(shooter.weapon).toBe("ak47");
+    expect(shooter.ammo.ak47.magazine).toBe(3);
+    expect(combatAction(world, players, "p0", { type: "weapon", weapon: "awp" }, 1000)).toBe(false);
+    shooter.alive = false;
+    respawnFpsActor(world, shooter, 5000);
     expect(shooter.weapon).toBe("awp");
     expect(shooter.ammo.awp.magazine).toBe(7);
     expect(shooter.ammo.ak47.magazine).toBe(0);
@@ -136,7 +143,7 @@ describe("combate FPS autoritativo", () => {
   it("a luneta só funciona em arma que tem zoom", () => {
     const { world, shooter } = duel();
     expect(combatAction(world, players, "p0", { type: "scope", level: 1 }, 1000)).toBe(false);
-    combatAction(world, players, "p0", { type: "loadout", primary: "awp" }, 1000);
+    applyFpsLoadout(shooter, { primary: "awp" });
     expect(combatAction(world, players, "p0", { type: "scope", level: 2 }, 1000)).toBe(true);
     expect(shooter.scopeLevel).toBe(2);
     combatAction(world, players, "p0", { type: "scope", level: 9 }, 1000);
@@ -149,7 +156,7 @@ describe("combate FPS autoritativo", () => {
     combatAction(frente.world, players, "p0", { type: "weapon", weapon: "knife" }, 1000);
     // Alvo olhando para o atacante (yaw PI, de frente para +z).
     frente.target.history = [{ at: 1000, x: 0, y: 0, z: -1, yaw: Math.PI, crouched: false }];
-    combatAction(frente.world, players, "p0", { ...fire(1, aimAtChest(1)), heavy: true }, 1000);
+    combatAction(frente.world, players, "p0", { ...fire(1, aimAtChest(1)), heavy: true }, 1400); // depois do saque da faca (300 ms)
     expect(frente.target.alive).toBe(true);
     expect(frente.target.health).toBeLessThan(100);
 
@@ -157,7 +164,7 @@ describe("combate FPS autoritativo", () => {
     combatAction(costas.world, players, "p0", { type: "weapon", weapon: "knife" }, 1000);
     // Alvo de costas (yaw 0, olhando para -z, no mesmo sentido do atacante).
     costas.target.history = [{ at: 1000, x: 0, y: 0, z: -1, yaw: 0, crouched: false }];
-    combatAction(costas.world, players, "p0", { ...fire(1, aimAtChest(1)), heavy: true }, 1000);
+    combatAction(costas.world, players, "p0", { ...fire(1, aimAtChest(1)), heavy: true }, 1400); // depois do saque da faca (300 ms)
     expect(costas.target.alive).toBe(false);
   });
 
@@ -173,20 +180,150 @@ describe("combate FPS autoritativo", () => {
     expect(shooter.weapon).toBe("ak47");
     expect(shooter.ammo.ak47.magazine).toBe(30);
     expect(shooter.protectedUntil).toBe(7000);
-    expect(shooter.event?.type).toBe("respawn");
+    expect(world.events.at(-1)).toMatchObject({ type: "respawn", actor: "p0", protectedUntil: 7000 });
   });
 
-  it("escolhe o ponto de respawn mais distante dos inimigos", () => {
+  it("renasce longe dos inimigos, sorteando entre os pontos livres", () => {
     const world = createFpsWorld(players);
     const respawning = world.actors.get("p0")! as FpsActor;
     const enemy = world.actors.get("p1")!;
     const own = ACTIVE_MAP.spawns.filter((point) => point.team === respawning.team);
     enemy.body.x = own[0].x; enemy.body.z = own[0].z;
-    const spawn = chooseFpsSpawn(world, respawning);
-    // Só os pontos do próprio time entram na escolha.
-    expect(own).toContainEqual(spawn);
     const distances = own.map((point) => Math.hypot(point.x - enemy.body.x, point.z - enemy.body.z));
-    expect(Math.hypot(spawn.x - enemy.body.x, spawn.z - enemy.body.z)).toBe(Math.max(...distances));
+    const chosen = new Set<string>();
+    for (const roll of [0, .3, .6, .99]) {
+      const spawn = chooseFpsSpawn(world, respawning, () => roll);
+      // Só os pontos do próprio time entram na escolha, nunca o que tem inimigo em cima.
+      expect(own).toContainEqual(spawn);
+      expect(spawn).not.toEqual(own[0]);
+      expect(Math.hypot(spawn.x - enemy.body.x, spawn.z - enemy.body.z)).toBeGreaterThanOrEqual(Math.min(10, Math.max(...distances)));
+      chosen.add(`${spawn.x},${spawn.z}`);
+    }
+    // Com mais de um ponto seguro, o sorteio não cai sempre no mesmo.
+    if (distances.filter((distance) => distance >= 10).length > 1) expect(chosen.size).toBeGreaterThan(1);
+  });
+
+  it("não nasce em cima de quem já está no ponto", () => {
+    const group: FpsPlayer[] = [0, 1, 2, 3].map((n) => ({ id: `c${n}`, token: `t${n}`, name: `C${n}`, ready: true, connected: true, color: "#fff", team: "ct" as const }));
+    const world = createFpsWorld(group);
+    const positions = [...world.actors.values()].map((actor) => `${actor.body.x},${actor.body.z}`);
+    expect(new Set(positions).size).toBe(positions.length);
+    const [first, second] = [world.actors.get("c0")!, world.actors.get("c1")!];
+    second.alive = false;
+    for (let i = 0; i < 10; i++) {
+      const spawn = chooseFpsSpawn(world, second);
+      expect(spawn.x === first.body.x && spawn.z === first.body.z).toBe(false);
+    }
+  });
+
+  it("rebobina o alvo interpolando entre amostras do histórico", () => {
+    const { world, target } = duel(1000);
+    // Alvo andou de x = 0 (t = 1000) até x = 2 (t = 1100); quem atirou o via em t = 1050, em x = 1.
+    target.history = [{ at: 1000, x: 0, y: 0, z: -10, yaw: 0, crouched: false }, { at: 1100, x: 2, y: 0, z: -10, yaw: 0, crouched: false }];
+    target.body.x = 2;
+    expect(rewindActor(target, 1050).x).toBeCloseTo(1, 6);
+    expect(rewindActor(target, 2000).x).toBe(2);
+    // Atirando reto em x = 1: só acerta porque o servidor rebobinou para onde o alvo estava na tela.
+    const shooter = world.actors.get("p0")!;
+    shooter.body.x = 1;
+    expect(combatAction(world, players, "p0", fire(1, aimAtChest(10), 1050), 1100)).toBe(true);
+    expect(target.health).toBeLessThan(100);
+    // Sem rebobinar (vendo o agora), o mesmo tiro passaria a 1 m do alvo.
+    const again = duel(1000);
+    again.target.history = target.history.map((sample) => ({ ...sample }));
+    again.target.body.x = 2;
+    again.shooter.body.x = 1;
+    combatAction(again.world, players, "p0", { type: "fire", seq: 1, yaw: 0, pitch: aimAtChest(10), viewAt: 1100 }, 1100);
+    expect(again.target.health).toBe(100);
+  });
+
+  it("não rebobina além de 400 ms", () => {
+    const { world, target } = duel(1000);
+    target.history = [{ at: 1000, x: 0, y: 0, z: -10, yaw: 0, crouched: false }, { at: 1500, x: 5, y: 0, z: -10, yaw: 0, crouched: false }];
+    // Pediu t = 1000, mas o limite leva para t = 1100: x = 1, fora da mira em x = 0.
+    combatAction(world, players, "p0", fire(1, aimAtChest(10), 1000), 1500);
+    expect(target.health).toBe(100);
+  });
+
+  it("evento de tiro traz ponto, normal e material da parede atingida", () => {
+    const { world } = duel();
+    const wall = ACTIVE_MAP.boxes.find((box) => box.material === "clay")!;
+    const saved = { x: wall.x, z: wall.z, width: wall.width, depth: wall.depth, height: wall.height, y: wall.y };
+    Object.assign(wall, { x: 0, z: -5, width: 6, depth: 1, height: 4, y: 0 });
+    try {
+      combatAction(world, players, "p0", fire(1, 0), 1000);
+      const shot = world.events.find((event) => event.type === "shot");
+      expect(shot).toMatchObject({ shooter: "p0", weapon: "ak47", surface: "clay", normal: { x: 0, y: 0, z: 1 } });
+      if (shot?.type !== "shot") throw new Error("sem tiro");
+      expect(shot.hitPoint.z).toBeCloseTo(-4.5, 4);
+      expect(shot.from.y).toBeCloseTo(FPS_PHYSICS.eyeStanding, 4);
+    } finally { Object.assign(wall, saved); }
+  });
+
+  it("a escopeta manda todos os bagos no evento, e o tiro no corpo gera hit ligado ao shot", () => {
+    const { world, shooter } = duel(1000, 0, -4);
+    applyFpsLoadout(shooter, { primary: "shotgun" });
+    combatAction(world, players, "p0", fire(1, aimAtChest(4)), 1000);
+    const shot = world.events.find((event) => event.type === "shot");
+    if (shot?.type !== "shot") throw new Error("sem tiro");
+    expect(shot.pellets).toHaveLength(9);
+    const hits = world.events.filter((event) => event.type === "hit");
+    expect(hits.length).toBeGreaterThan(0);
+    for (const hit of hits) if (hit.type === "hit") expect(hit.shotId).toBe(shot.id);
+  });
+
+  it("a AWP tem tempo de saque e trocar de arma não zera a cadência", () => {
+    const { world, shooter } = duel();
+    applyFpsLoadout(shooter, { primary: "awp" });
+    // Sacar a AWP leva 1,1 s: trocar e atirar logo em seguida é recusado.
+    expect(combatAction(world, players, "p0", { type: "weapon", weapon: "knife", seq: 1 }, 1000)).toBe(true);
+    expect(combatAction(world, players, "p0", { type: "weapon", weapon: "awp", seq: 2 }, 1100)).toBe(true);
+    expect(shooter.weaponAck).toBe(2);
+    expect(combatAction(world, players, "p0", fire(1, aimAtChest(10)), 1500)).toBe(false);
+    expect(combatAction(world, players, "p0", fire(2, aimAtChest(10)), 2200)).toBe(true);
+    // Trocar para a faca e voltar não pula o ferrolho de 1,46 s (próximo tiro só em 3660).
+    combatAction(world, players, "p0", { type: "weapon", weapon: "knife", seq: 3 }, 2300);
+    combatAction(world, players, "p0", { type: "weapon", weapon: "awp", seq: 4 }, 2350);
+    expect(combatAction(world, players, "p0", fire(3, aimAtChest(10)), 3500)).toBe(false);
+    expect(combatAction(world, players, "p0", fire(4, aimAtChest(10)), 3660)).toBe(true);
+  });
+
+  it("a cadência tolera um tick de variação sem acelerar o ritmo", () => {
+    const { world, shooter } = duel();
+    expect(combatAction(world, players, "p0", fire(1, aimAtChest(10)), 1000)).toBe(true);
+    // 10 ms antes da janela (variação da rede) ainda vale...
+    expect(combatAction(world, players, "p0", fire(2, aimAtChest(10)), 1090)).toBe(true);
+    // ...mas a próxima conta de 1200, não de 1190.
+    expect(shooter.nextFireAt).toBe(1200);
+  });
+
+  it("a luneta melhora a precisão da AWP e fecha depois do tiro", () => {
+    const { world, shooter } = duel();
+    applyFpsLoadout(shooter, { primary: "awp" });
+    combatAction(world, players, "p0", { type: "scope", level: 1 }, 1000);
+    combatAction(world, players, "p0", fire(1, aimAtChest(10)), 1000);
+    expect(shooter.scopeLevel).toBe(0);
+  });
+
+  it("abate conta no placar do time e no feed, para humanos e bots", () => {
+    const bots: FpsPlayer[] = [{ ...players[0], isBot: true, name: "Bot 1" }, players[1]];
+    const { world } = duel();
+    combatAction(world, bots, "p0", fire(1, aimAtHead(10)), 1000);
+    expect(world.teamScore).toEqual({ ct: 1, tr: 0 });
+    expect(world.feed[0]).toMatchObject({ actor: "Bot 1", target: "P1", actorTeam: "ct", targetTeam: "tr", headshot: true });
+    expect(world.feedVersion).toBe(1);
+  });
+
+  it("o morto cai com a gravidade e renasce sozinho, sem timer", () => {
+    const { world, target } = duel();
+    combatAction(world, players, "p0", fire(1, aimAtHead(10)), 1000);
+    target.body.y = 3; target.body.grounded = false;
+    advanceFpsWorld(world, players, 1100);
+    expect(target.body.y).toBeLessThan(3);
+    advanceFpsWorld(world, players, 3999);
+    expect(target.alive).toBe(false);
+    advanceFpsWorld(world, players, 4000);
+    expect(target.alive).toBe(true);
   });
 
   it("não aceita ação de quem está morto, nem sequência repetida", () => {
