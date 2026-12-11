@@ -13,7 +13,7 @@ const requestedSeconds=Number(process.env.FPS_SIM_DURATION_SECONDS??process.argv
 const durationSeconds=Math.max(10,Math.min(900,requestedSeconds||180));
 const server=spawn(process.execPath,["dist/server/index.js"],{cwd:process.cwd(),env:{...process.env,PORT:String(port)},stdio:"pipe"});
 server.stderr.on("data",(chunk)=>process.stderr.write(String(chunk)));
-let socket:Socket|undefined;let snapshotCount=0;let firstSnapshot:FpsSnapshot|undefined;let lastSnapshot:FpsSnapshot|undefined;let firstReceived=0;let lastReceived=0;let elapsedTicks=0;let initialBotPositions=new Map<string,{x:number;z:number}>();let botIds=new Set<string>();let botsMoved=false;let botsShot=false;
+let socket:Socket|undefined;let snapshotCount=0;let firstSnapshot:FpsSnapshot|undefined;let lastSnapshot:FpsSnapshot|undefined;let firstReceived=0;let lastReceived=0;let elapsedTicks=0;let initialBotPositions=new Map<string,{x:number;z:number}>();let botIds=new Set<string>();let botsMoved=false;let botsShot=false;const botTracks=new Map<string,{at:number;x:number;z:number}[]>();let botTopSpeed=0;
 const waitFor=async<T>(check:()=>T|false|Promise<T|false>,label:string,timeout=12_000):Promise<T>=>{const until=Date.now()+timeout;while(Date.now()<until){const value=await check();if(value)return value;await delay(50);}throw new Error(`Tempo esgotado: ${label}`);};
 const processMemory=()=>{try{if(process.platform==="win32")return Number(execFileSync("powershell.exe",["-NoProfile","-Command",`(Get-Process -Id ${server.pid}).WorkingSet64`],{encoding:"utf8"}).trim());return Number(execFileSync("ps",["-o","rss=","-p",String(server.pid)],{encoding:"utf8"}).trim())*1024;}catch{return null;}};
 try{
@@ -33,8 +33,14 @@ try{
     if(lastSnapshot)elapsedTicks+=snapshot.tick-lastSnapshot.tick;
     firstSnapshot??=snapshot;lastSnapshot=snapshot;lastReceived=received;
     for(const player of snapshot.players){
-      if(!Number.isFinite(player.x)||!Number.isFinite(player.y)||!Number.isFinite(player.z)||Math.abs(player.x)>bound||Math.abs(player.z)>bound||player.health<0||player.health>100)throw new Error(`Estado inválido do jogador ${player.name}`);
+      if(!Number.isFinite(player.x)||!Number.isFinite(player.y)||!Number.isFinite(player.z)||Math.abs(player.x)>bound||Math.abs(player.z)>bound||player.health<0||player.health>100)throw new Error(`Estado inválido do jogador ${player.id}`);
+      // Velocidade dos bots: maior deslocamento líquido numa janela de ~1 s (no relógio do servidor).
+      if(!botIds.has(player.id)||!player.alive){botTracks.delete(player.id);continue;}
+      const track=botTracks.get(player.id)??[];botTracks.set(player.id,track);track.push({at:snapshot.at,x:player.x,z:player.z});
+      while(track.length&&snapshot.at-track[0].at>1000)track.shift();
+      if(track.length>1&&snapshot.at-track[0].at>=900){const first=track[0];const speed=Math.hypot(player.x-first.x,player.z-first.z)/((snapshot.at-first.at)/1000);if(speed<20)botTopSpeed=Math.max(botTopSpeed,speed);}
     }
+    if(snapshot.roster)for(const entry of snapshot.roster)if(botIds.has(entry.id)&&entry.shots>0)botsShot=true;
   });
   const initial=await waitFor(()=>lastSnapshot??false,"primeiro snapshot",5000);
   initial.players.filter((player)=>botIds.has(player.id)).forEach((player)=>initialBotPositions.set(player.id,{x:player.x,z:player.z}));
@@ -42,7 +48,7 @@ try{
   while(Date.now()-startedAt<durationSeconds*1000){
     await delay(Math.min(1000,durationSeconds*1000-(Date.now()-startedAt)));
     const at=Date.now();if(at>=nextMemoryAt){const memory=processMemory();if(memory!==null)peakMemory=Math.max(peakMemory??memory,memory);nextMemoryAt=at+5000;}
-    if(lastSnapshot)for(const player of lastSnapshot.players){const start=initialBotPositions.get(player.id);if(start&&Math.hypot(player.x-start.x,player.z-start.z)>.5)botsMoved=true;if(start&&player.shots>0)botsShot=true;}
+    if(lastSnapshot)for(const player of lastSnapshot.players){const start=initialBotPositions.get(player.id);if(start&&Math.hypot(player.x-start.x,player.z-start.z)>.5)botsMoved=true;}
   }
   const endMemory=processMemory();
   const wallSeconds=Math.max(.001,(lastReceived-firstReceived)/1000);
@@ -51,8 +57,11 @@ try{
   if(!lastSnapshot||lastSnapshot.players.length!==10)throw new Error("A sala não manteve os dez jogadores");
   if(!botsMoved)throw new Error("Os bots não se movimentaram durante a simulação");
   if(!botsShot)throw new Error("Os bots não efetuaram disparos durante a simulação");
-  if(tickRate<45||tickRate>80)throw new Error(`Frequência de simulação fora da faixa esperada: ${tickRate.toFixed(1)} Hz`);
+  if(botTopSpeed<4)throw new Error(`Bots lentos demais: no máximo ${botTopSpeed.toFixed(2)} m/s em linha reta (esperado >= 4)`);
+  const snapshotRate=snapshotCount/wallSeconds;
+  if(snapshotRate<50||snapshotRate>70)throw new Error(`Taxa de snapshots fora de 60 Hz: ${snapshotRate.toFixed(1)} Hz`);
+  if(tickRate<52||tickRate>68)throw new Error(`Frequência de simulação fora da faixa esperada: ${tickRate.toFixed(1)} Hz`);
   if(memoryGrowth>192*1024*1024)throw new Error(`Crescimento de memória do servidor acima do limite: ${Math.round(memoryGrowth/1024/1024)} MB`);
-  console.log(`FPS servidor: 10 jogadores (9 bots), ${durationSeconds}s de rede real, ${snapshotCount} snapshots; ${botsMoved?"bots ativos":"bots parados"}${botsShot?", bots atiraram":""}.`);
-  console.log(`Tick medido: ${tickRate.toFixed(1)} Hz; memória do servidor: ${startMemory===null||endMemory===null?"indisponível":`${(startMemory/1024/1024).toFixed(1)}→${(endMemory/1024/1024).toFixed(1)} MB`}; estados inválidos: 0: OK`);
+  console.log(`FPS servidor: 10 jogadores (9 bots), ${durationSeconds}s de rede real, ${snapshotCount} snapshots; ${botsMoved?"bots ativos":"bots parados"}${botsShot?", bots atiraram":""}; bots a até ${botTopSpeed.toFixed(2)} m/s em linha reta.`);
+  console.log(`Tick medido: ${tickRate.toFixed(1)} Hz; snapshots: ${snapshotRate.toFixed(1)} Hz; memória do servidor: ${startMemory===null||endMemory===null?"indisponível":`${(startMemory/1024/1024).toFixed(1)}→${(endMemory/1024/1024).toFixed(1)} MB`}; estados inválidos: 0: OK`);
 }finally{socket?.disconnect();server.kill();}

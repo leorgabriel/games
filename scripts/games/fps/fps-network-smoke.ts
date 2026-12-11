@@ -89,7 +89,7 @@ try {
   const delivered = (counts.get(host) ?? 0) - beforeCount;
   const elapsed = (performance.now() - measuredAt) / 1000;
   const rate = delivered / elapsed;
-  if (rate < 14 || rate > 30) throw new Error(`Taxa de snapshots inesperada: ${rate.toFixed(1)} Hz`);
+  if (rate < 50 || rate > 70) throw new Error(`Taxa de snapshots inesperada: ${rate.toFixed(1)} Hz`);
   console.log(`FPS rede: dois jogadores, reconexão e dez clientes simulados; ${delivered} snapshots em ${elapsed.toFixed(2)} s (${rate.toFixed(1)} Hz): OK`);
 } finally {
   sockets.forEach((socket) => socket.disconnect()); server.kill();
