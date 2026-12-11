@@ -11,7 +11,11 @@ import { FpsSync } from "./FpsSync";
 import type { NetClock } from "./netClock";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { ACTION_TIMING, buildAvatarWeapon, buildViewModel, preloadWeapons, setWeaponEnvironment, type AvatarWeapon, type ViewModel } from "./weaponModels";
-import { instantiateCharacter, loadCharacter, poseCharacter, preloadCharacters, STRIDE_PER_METER, TEAM_COLOR, type CharacterRig } from "./characterModel";
+import { fallDirection, fallPose, flinchAmount, FALL_MS, instantiateCharacter, loadCharacter, poseCharacter, preloadCharacters, STRIDE_PER_METER, TEAM_COLOR, type CharacterRig, type FallState } from "./characterModel";
+import { raycastPlayer } from "../../../../games/fps/shared/hitboxes";
+import { CombatEffects } from "./effects";
+import { Hitmarker, HitmarkerState } from "./effects/hitmarker";
+import { DamageNumbers } from "./effects/damageNumbers";
 import { FpsAudio } from "./FpsAudio";
 import { buildFpsMap } from "./map/buildMap";
 import { lockPointer } from "./pointerLock";
@@ -89,46 +93,11 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
     const world = buildFpsMap(scene, renderer, MAP, preset);
 
     // ---------- efeitos reaproveitados: nenhum tiro cria geometria, material ou timer ----------
-    type Effect = { object: THREE.Line | THREE.Points; attribute: THREE.BufferAttribute; hideAt: number };
-    const tracerMaterial = new THREE.LineBasicMaterial({ color: "#ffe6a3", transparent: true, opacity: .5 });
-    const sparkMaterial = {
-      hit: new THREE.PointsMaterial({ color: "#f5a56d", size: .09, transparent: true, opacity: .95 }),
-      headshot: new THREE.PointsMaterial({ color: "#ffdf77", size: .09, transparent: true, opacity: .95 }),
-    };
-    const makeEffects = (count: number, points: number, build: (geometry: THREE.BufferGeometry) => THREE.Line | THREE.Points): Effect[] =>
-      Array.from({ length: count }, () => {
-        const attribute = new THREE.BufferAttribute(new Float32Array(points * 3), 3).setUsage(THREE.DynamicDrawUsage);
-        const geometry = new THREE.BufferGeometry(); geometry.setAttribute("position", attribute);
-        const object = build(geometry); object.visible = false; object.frustumCulled = false; scene.add(object);
-        return { object, attribute, hideAt: 0 };
-      });
-    const tracers = makeEffects(24, 2, (geometry) => new THREE.Line(geometry, tracerMaterial));
-    const sparks = makeEffects(8, 6, (geometry) => new THREE.Points(geometry, sparkMaterial.hit));
-    let nextTracer = 0, nextSpark = 0;
+    // Pools fixos em effects/: traçados, sangue, pó/faíscas, furos e manchas (ver effects/index.ts).
+    const effects = new CombatEffects(scene, MAP, preset.id);
     const tracerDirection = new THREE.Vector3(), tracerStart = new THREE.Vector3(), tracerEnd = new THREE.Vector3();
-    const showTracer = (start: THREE.Vector3, end: THREE.Vector3, now: number) => {
-      const effect = tracers[nextTracer++ % tracers.length];
-      const array = effect.attribute.array as Float32Array;
-      start.toArray(array, 0); end.toArray(array, 3);
-      effect.attribute.needsUpdate = true; effect.object.visible = true; effect.hideAt = now + 70;
-    };
-    /** Faíscas no ponto exato do acerto (o `point` do evento hit). */
-    const showSparks = (at: FpsVec3, headshot: boolean) => {
-      const effect = sparks[nextSpark++ % sparks.length];
-      const array = effect.attribute.array as Float32Array;
-      for (let i = 0; i < 6; i++) {
-        array[i * 3] = at.x + (Math.random() - .5) * .25;
-        array[i * 3 + 1] = at.y + (Math.random() - .5) * .25;
-        array[i * 3 + 2] = at.z + (Math.random() - .5) * .25;
-      }
-      effect.attribute.needsUpdate = true;
-      effect.object.material = headshot ? sparkMaterial.headshot : sparkMaterial.hit;
-      effect.object.visible = true; effect.hideAt = performance.now() + 240;
-    };
-    const expireEffects = (now: number) => {
-      for (const effect of tracers) if (effect.object.visible && now >= effect.hideAt) effect.object.visible = false;
-      for (const effect of sparks) if (effect.object.visible && now >= effect.hideAt) effect.object.visible = false;
-    };
+    /** Último disparo que já deixou mancha de sangue / som de acerto (a escopeta acerta 9 vezes). */
+    let lastSplatShot = -1, lastConfirmShot = -1, lastImpactSoundAt = 0;
 
     // ---------- mira desenhada em DOM: atualizada direto, sem re-render do React ----------
     const crosshair = document.createElement("div");
@@ -138,6 +107,8 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
     }
     const dot = document.createElement("b"); crosshair.appendChild(dot);
     host.appendChild(crosshair);
+    const hitmarker = new Hitmarker(host);
+    const damageNumbers = new DamageNumbers(host);
 
     // Até o primeiro snapshot a câmera fica no primeiro ponto do time; depois, o servidor manda.
     const sync = new FpsSync(myId, MAP, myTeam, clock);
@@ -159,7 +130,12 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
       /** Último visual aplicado (proteção/morto): os materiais só são tocados quando muda. */
       look: string;
       held: FpsWeaponId | null;
+      /** Último acerto levado (tranco) e o tranco no espaço do avatar. */
+      hitAt: number; flinchPitch: number; flinchRoll: number; flinchHead: number;
+      /** Queda da morte: início (0 = vivo), lado e direção do último projétil. */
+      diedAt: number; fallSign: 1 | -1; lastHitDir: FpsVec3 | null; respawnedAt: number;
     };
+    const fallState: FallState = { tilt: 0, buckle: 0, lift: 0 };
     const avatars = new Map<string, Avatar>();
     /**
      * Os materiais dos avatares nascem transparentes (opacidade 1 enquanto vivos). Assim o
@@ -233,9 +209,11 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
       for (const child of hiddenViews) child.visible = true;
       viewHolder.visible = true;
       gather(viewHolder, false);
-      tracers[0].object.visible = sparks[0].object.visible = true;
+      const effectObjects = effects.objects;
+      const effectsVisible = effectObjects.map((object) => object.visible);
+      for (const object of effectObjects) object.visible = true;
       const compiling = Promise.all([renderer.compileAsync(scene, camera), renderer.compileAsync(viewScene, viewCamera)]);
-      tracers[0].object.visible = sparks[0].object.visible = false;
+      effectObjects.forEach((object, index) => { object.visible = effectsVisible[index]; });
       for (const child of hiddenViews) child.visible = false;
       viewHolder.visible = holderWasVisible;
       // O grupo fica na cena, invisível: mantém vivos os programas e texturas que os avatares reutilizam.
@@ -270,7 +248,9 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
       const entry: Avatar = {
         group, weapons, lastX: player.x, lastZ: player.z, stepAt: 0, materials: null, look: "", held: null,
         rig: null, stride: 0, speed: 0, crouch: player.crouched ? 1 : 0, firedAt: 0, flashUntil: 0,
+        hitAt: 0, flinchPitch: 0, flinchRoll: 0, flinchHead: 0, diedAt: 0, fallSign: 1, lastHitDir: null, respawnedAt: 0,
       };
+      group.rotation.order = "YXZ"; // o tombo da morte gira em X depois do yaw
       const refresh = () => { entry.materials = null; };
       // Enquanto o soldado não chega, a arma fica numa mão solta na altura do peito.
       const hand = new THREE.Group(); hand.position.set(.15, 1.25, -.1); group.add(hand);
@@ -359,7 +339,18 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
     const handleEvent = (event: FpsEvent, now: number) => {
       switch (event.type) {
         case "shot": {
-          if (event.shooter === myId) return; // os efeitos do próprio tiro já saíram no clique
+          const mine = event.shooter === myId;
+          const impacts = event.pellets ?? [event];
+          // Impacto no cenário para todos os tiros (os próprios também: o ponto é o do servidor).
+          for (const impact of impacts) effects.impact(now, impact);
+          // Som do impacto perto de quem ouve, baixo e com limite de frequência.
+          const first = impacts[0];
+          if (first.surface && first.surface !== "player" && first.surface !== "clip" && now - lastImpactSoundAt > 35
+            && camera.position.distanceToSquared(tracerEnd.set(first.hitPoint.x, first.hitPoint.y, first.hitPoint.z)) < 28 * 28) {
+            lastImpactSoundAt = now;
+            audio.bulletImpact(first.hitPoint, first.surface === "door");
+          }
+          if (mine) return; // traçado, som e clarão do próprio tiro já saíram no clique
           const where = event.from;
           const entry = avatars.get(event.shooter);
           if (entry) { entry.firedAt = now; if (event.weapon !== "knife") entry.flashUntil = now + 55; }
@@ -370,24 +361,66 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
           // Traçado da boca do cano até onde a bala parou de verdade (parede, chão ou corpo).
           const flash = entry?.weapons.get(event.weapon)?.userData.flash;
           if (flash && entry?.group.visible) flash.getWorldPosition(tracerStart); else tracerStart.set(where.x, where.y - .15, where.z);
-          for (const impact of event.pellets ?? [event]) showTracer(tracerStart, tracerEnd.set(impact.hitPoint.x, impact.hitPoint.y, impact.hitPoint.z), now);
+          for (const impact of impacts) effects.tracer(now, tracerStart, impact.hitPoint, 110);
           return;
         }
-        case "hit":
-          if (event.victim === myId) audio.whiz(playerAt(event.shooter) ?? event.point);
-          if (event.shooter === myId) audio.impact(event.headshot);
-          showSparks(event.point, event.headshot);
+        case "hit": {
+          // Mancha na parede só uma por disparo (a escopeta acerta várias vezes o mesmo alvo).
+          effects.hit(now, event, event.shotId !== lastSplatShot);
+          lastSplatShot = event.shotId;
+          const entry = avatars.get(event.victim);
+          const victim = positions.get(event.victim);
+          if (entry && victim) {
+            // Tranco no espaço do avatar: componente do projétil ao longo do olhar e de lado.
+            const forwardX = -Math.sin(victim.yaw), forwardZ = -Math.cos(victim.yaw);
+            const along = event.dir.x * forwardX + event.dir.z * forwardZ;
+            const side = event.dir.x * Math.cos(victim.yaw) - event.dir.z * Math.sin(victim.yaw);
+            const strength = Math.min(1.4, .55 + event.damage / 60);
+            entry.hitAt = now;
+            entry.flinchPitch = along * .32 * strength;
+            entry.flinchRoll = -side * .22 * strength;
+            entry.flinchHead = event.headshot ? along * .5 : 0;
+            entry.lastHitDir = event.dir;
+            if (event.killed) { entry.diedAt = now; entry.fallSign = fallDirection(victim.yaw, event.dir); }
+          }
+          if (event.victim === myId) {
+            audio.whiz(playerAt(event.shooter) ?? event.point);
+            // Vista sacode um pouco ao levar tiro (a vinheta vermelha é do HUD).
+            punchPitch += .012 + Math.min(.03, event.damage / 2500);
+            punchYaw += (Math.random() - .5) * .02;
+          }
+          if (event.shooter === myId) {
+            hitmarker.show(HitmarkerState.confirmed(event.headshot, event.killed), now);
+            if (settingsRef.current.damageNumbers) damageNumbers.spawn(now, event.point, event.damage,event.headshot, event.killed, event.shotId, event.victim);
+            // Um som por disparo (a escopeta acerta várias vezes); o abate e a cabeça têm prioridade.
+            if (event.killed) audio.killConfirm();
+            if (event.shotId !== lastConfirmShot || event.killed) {
+              if (event.headshot) audio.headDink(); else if (!event.killed) audio.hitTick();
+            }
+            lastConfirmShot = event.shotId;
+          }
           return;
+        }
         case "kill":
           // Anúncio de "Headshot!" quando o seu tiro na cabeça mata.
           if (event.killer === myId && event.headshot && settingsRef.current.announcer) audio.announce("Headshot!");
           if (event.victim === myId) { spectatingId = event.killer !== myId ? event.killer : undefined; triggerHeld = false; }
           else audio.death(playerAt(event.victim));
+          {
+            // Morte sem o acerto fatal (ex.: o evento hit ficou para trás): cai mesmo assim.
+            const entry = avatars.get(event.victim), victim = positions.get(event.victim);
+            if (entry && !entry.diedAt) {
+              entry.diedAt = now;
+              entry.fallSign = victim && entry.lastHitDir ? fallDirection(victim.yaw, entry.lastHitDir) : 1;
+            }
+          }
           return;
         case "reload":
           if (event.actor !== myId) audio.reload(playerAt(event.actor));
           return;
-        case "respawn":
+        case "respawn": {
+          const entry = avatars.get(event.actor);
+          if (entry) { entry.diedAt = 0; entry.hitAt = 0; entry.respawnedAt = now; }
           if (event.actor !== myId) return;
           // Toda vida começa olhando para onde o ponto de renascimento manda, sem resto da anterior.
           yaw = event.yaw; pitch = 0; spectatingId = undefined;
@@ -395,6 +428,7 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
           localShotIndex = 0; lastLocalShotAt = 0; targetRecoilYaw = targetRecoilPitch = 0;
           setScope(0);
           return;
+        }
         case "weapon":
           return;
       }
@@ -580,6 +614,24 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
      * com munição prevista e respeitando a cadência. Só então saem os efeitos locais — o
      * servidor confirma; se recusar, o máximo que se perde é um som.
      */
+    let predictedDistance = 0;
+    const predictPose = { x: 0, y: 0, z: 0, yaw: 0, crouched: false };
+    const predictHit = (now: number, direction: THREE.Vector3, maxDistance: number): boolean => {
+      const serverNow = clock.serverNow(now);
+      predictedDistance = Infinity;
+      for (const id of sync.remoteIds()) {
+        const pose = sync.remotePlayer(id, now);
+        if (!pose || !pose.alive || !pose.connected || pose.protectedUntil > serverNow) continue;
+        if (sync.roster.get(id)?.team === myTeam) continue; // sem fogo amigo no servidor
+        predictPose.x = pose.x; predictPose.y = pose.y; predictPose.z = pose.z; predictPose.yaw = pose.yaw; predictPose.crouched = pose.crouched;
+        const result = raycastPlayer(camera.position, direction, predictPose, Math.min(maxDistance, predictedDistance));
+        if (result && result.distance < predictedDistance) predictedDistance = result.distance;
+      }
+      if (predictedDistance === Infinity) return false;
+      hitmarker.show("provisional", now);
+      return true;
+    };
+
     const fire = (now: number, heavy = false): boolean => {
       const weapon = FPS_WEAPONS[selectedWeapon];
       if (!alive || !enabledRef.current || pausedRef.current || !locked() || !sync.ready) return false;
@@ -612,9 +664,13 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
       // Traçado previsto até a parede/chão que a mira aponta (o servidor confirma pelo evento).
       camera.getWorldDirection(tracerDirection);
       const hit = raycastWorld(MAP, camera.position, tracerDirection, weapon.range);
+      let reach = hit ? hit.distance : weapon.range;
+      // Hitmarker otimista: o mesmo teste de hitbox do servidor, contra os inimigos na posição
+      // interpolada que está na tela. O servidor confirma (ou não) pelo evento `hit`.
+      if (predictHit(now, tracerDirection, reach)) reach = predictedDistance;
       tracerStart.copy(camera.position).addScaledVector(tracerDirection, .7);
-      tracerEnd.copy(camera.position).addScaledVector(tracerDirection, Math.max(.8, Math.min(hit ? hit.distance : weapon.range, 60)));
-      showTracer(tracerStart, tracerEnd, now);
+      tracerEnd.copy(camera.position).addScaledVector(tracerDirection, Math.max(.8, Math.min(reach, 60)));
+      effects.tracer(now, tracerStart, tracerEnd, 90);
       return true;
     };
 
@@ -792,7 +848,9 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
         dot.style.display = chosen.dot ? "block" : "none";
       }
 
-      expireEffects(now);
+      effects.update(now, delta);
+      camera.updateMatrixWorld();
+      damageNumbers.update(now, camera, viewWidth, viewHeight);
 
       // Avatares remotos, com a arma correta na mão e passos audíveis.
       const serverNow = clock.serverNow(now);
@@ -802,51 +860,65 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
         if (!pose || !entry) continue;
         const { group, weapons } = entry;
         group.visible = pose.connected;
-        group.position.set(pose.x, pose.y, pose.z);
+        // Morte: queda procedural (joelhos cedem, tomba para trás ou para a frente conforme o
+        // tiro) e fica deitado até o renascimento. Quem já estava morto ao entrar aparece deitado.
+        // O evento chega antes da pose interpolada (que anda atrasada): a queda começa pelo
+        // evento e só o renascimento (evento) a desfaz. A folga de 2,5 s cobre um evento perdido.
+        if (pose.alive && entry.diedAt && now - entry.diedAt > 2500) entry.diedAt = 0;
+        if (!pose.alive && !entry.diedAt && now - entry.respawnedAt > 1000) entry.diedAt = now - FALL_MS;
+        const dead = entry.diedAt > 0;
+        const living = pose.alive && !dead;
+        const fall = dead ? fallPose(now - entry.diedAt, entry.fallSign, fallState) : null;
+        group.position.set(pose.x, pose.y + (fall ? fall.lift : 0), pose.z);
         group.rotation.y = pose.yaw;
+        group.rotation.x = fall ? fall.tilt : 0;
         // O agachado é uma compressão em Y do corpo inteiro porque é assim que o servidor
         // encolhe as hitboxes (ver hitboxes.ts): o que se vê é exatamente o que se acerta.
         // Só a transição é suavizada, para não haver salto de tamanho.
         entry.crouch = stepDuck(entry.crouch, pose.crouched, delta);
         const squash = 1 - entry.crouch * (1 - FPS_PHYSICS.crouchingHeight / FPS_PHYSICS.standingHeight);
-        group.scale.y = pose.alive ? squash : .5;
-        group.rotation.z = pose.alive ? 0 : Math.PI / 2;
-        const holding = pose.alive ? pose.weapon : null;
+        group.scale.y = living ? squash : 1;
+        const flinch = living ? flinchAmount(now - entry.hitAt) : 0;
+        const holding = living ? pose.weapon : null;
         if (holding !== entry.held) { for (const [weaponId, held] of weapons) held.visible = weaponId === holding; entry.held = holding; }
         const travelled = Math.hypot(pose.x - entry.lastX, pose.z - entry.lastZ);
         entry.lastX = pose.x; entry.lastZ = pose.z;
         // Velocidade do próprio snapshot, suavizada: a passada não pulsa com a chegada dos pacotes.
         entry.speed += (Math.hypot(pose.vx, pose.vz) - entry.speed) * (1 - Math.exp(-10 * delta));
-        const airborne = pose.alive && !pose.grounded;
-        if (pose.alive && !pose.walking && !airborne && entry.speed > 1.4 && now >= entry.stepAt) {
+        const airborne = living && !pose.grounded;
+        if (living && !pose.walking && !airborne && entry.speed > 1.4 && now >= entry.stepAt) {
           audio.step({ x: pose.x, y: pose.y + .2, z: pose.z }, Math.min(1, entry.speed / FPS_PHYSICS.maxSpeed));
           entry.stepAt = now + (pose.crouched ? 620 : 420);
         }
 
         // Passada: a fase avança com o caminho andado, então a perna não corre no lugar.
-        if (pose.alive && !airborne) entry.stride += Math.min(travelled, 1) * STRIDE_PER_METER;
+        if (living && !airborne) entry.stride += Math.min(travelled, 1) * STRIDE_PER_METER;
         const held = holding ? weapons.get(holding) : undefined;
         const flash = held?.userData.flash;
         if (flash) flash.visible = now < entry.flashUntil;
         if (entry.rig) {
           poseCharacter(entry.rig, {
-            speed: pose.alive ? entry.speed : 0,
+            speed: living ? entry.speed : 0,
             stride: entry.stride,
             crouch: entry.crouch,
-            pitch: pose.alive ? pose.pitch : 0,
+            pitch: living ? pose.pitch : 0,
             airborne,
-            kick: pose.alive ? Math.max(0, 1 - (now - entry.firedAt) / 150) : 0,
+            kick: living ? Math.max(0, 1 - (now - entry.firedAt) / 150) : 0,
+            flinchPitch: entry.flinchPitch * flinch,
+            flinchRoll: entry.flinchRoll * flinch,
+            flinchHead: entry.flinchHead * flinch,
+            buckle: fall ? fall.buckle : 0,
           });
         }
         if (!entry.materials) collectAvatarMaterials(entry);
         const shielded = pose.protectedUntil > serverNow;
-        const look = `${shielded}|${pose.alive}`;
+        const look = `${shielded}|${living}`;
         if (look !== entry.look) {
           entry.look = look;
           for (const material of entry.materials!) {
             material.emissive.set(shielded ? SHIELD_COLOR : BLACK);
             material.emissiveIntensity = shielded ? .35 : 0;
-            material.opacity = pose.alive ? 1 : .58;
+            material.opacity = living ? 1 : .58;
           }
         }
       }
@@ -878,9 +950,11 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
       audio.close();
       if (locked()) document.exitPointerLock();
       crosshair.remove();
+      hitmarker.dispose(); damageNumbers.dispose();
+      effects.dispose();
       for (const entry of avatars.values()) disposeAvatar(entry);
       avatars.clear();
-      const used = new Set<THREE.Material>([sparkMaterial.hit, sparkMaterial.headshot]);
+      const used = new Set<THREE.Material>();
       for (const root of [scene, viewScene]) root.traverse((object) => {
         if (object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points) {
           if (!object.userData.sharedAsset) object.geometry.dispose();

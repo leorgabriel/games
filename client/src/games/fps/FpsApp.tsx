@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { io, type Socket } from "socket.io-client";
 import { FPS_MAP_IDS, fpsMap, type FpsMapId, type FpsTeam } from "../../../../games/fps/shared/map";
 import type { FpsChatMessage, FpsRoomConfig, FpsRoomSummary, FpsRoomView, FpsRosterEntry, FpsSnapshot, FpsTeamScore } from "../../../../games/fps/shared/types";
-import { FPS_PRIMARIES, FPS_WEAPONS, FPS_DEFAULT_LOADOUT, normalizeLoadout, type FpsLoadout } from "../../../../games/fps/shared/weapons";
+import { FPS_PRIMARIES, FPS_WEAPONS, FPS_DEFAULT_LOADOUT, normalizeLoadout, type FpsLoadout, type FpsWeaponId } from "../../../../games/fps/shared/weapons";
 import { FpsScene } from "./FpsScene";
 import { FpsScoreboard, type FpsScoreboardRow } from "./FpsScoreboard";
 import { NetClock } from "./netClock";
@@ -22,6 +22,26 @@ const MAP_BLURB: Record<FpsMapId, string> = {
   mirante: "Vários níveis: praça alta com árvores, ruas baixas, escadas e túneis",
 };
 const NO_SCORE: FpsTeamScore = { ct: 0, tr: 0 };
+
+/** Feed de abates montado dos eventos `kill`: some depois de ~5 s, no máximo 5 linhas. */
+type KillFeedItem = { id: number; killer: string; victim: string; weapon: FpsWeaponId; headshot: boolean; killerTeam: FpsTeam; victimTeam: FpsTeam; mine: boolean };
+const KILL_FEED_MAX = 5;
+const KILL_FEED_MS = 5400;
+
+/** Silhuetas simples de cada arma, de perfil e apontando para a direita, em SVG inline. */
+const WEAPON_PATHS: Record<FpsWeaponId, string> = {
+  ak47: "M2 9h6l1-2h20l2 1h6v2h-6l-2 1h-6l-2 7h-4l1-7h-3l-2 3h-3l1-3H8l-6 2z",
+  m4a1: "M2 9l7-1 1-2h3V5h8v1h9l1 2h6v2h-7l-1 1h-5l-2 7h-4l1-7h-4l-2 3h-3l1-3H9l-7 2z",
+  awp: "M1 10l8-2 1-2h4V4h10v2h6l1 2h8v2h-9l-1 1h-6l-1 6h-4l1-6h-3l-2 3h-3l1-3h-3l-8 2z",
+  shotgun: "M2 10l8-2h28v2H22v1h-8l-1 4h-3l1-4h-1z M14 11h7v1h-7z",
+  knife: "M3 12c4-1 7-3 9-6h4l-1 3h20c-3 3-9 5-17 5h-4l-2 2H9l1-2H5z",
+};
+function WeaponIcon({ weapon }: { weapon: FpsWeaponId }) {
+  return <svg className="fps-feed-weapon" viewBox="0 0 44 20" role="img" aria-label={FPS_WEAPONS[weapon]?.name ?? weapon}><path d={WEAPON_PATHS[weapon] ?? WEAPON_PATHS.ak47} fill="currentColor" /></svg>;
+}
+function HeadshotIcon() {
+  return <svg className="fps-feed-headshot" viewBox="0 0 20 20" role="img" aria-label="Tiro na cabeça"><circle cx="10" cy="9" r="6" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M10 1v5M10 12v7M2 9h5M13 9h5" stroke="currentColor" strokeWidth="2" /></svg>;
+}
 
 /**
  * Pedaço do HUD que depende do relógio (contagem, tempo, recarga). Redesenha sozinho a cada
@@ -73,6 +93,10 @@ export default function FpsApp({ name, token, onExit, initialJoinCode }: Props) 
   const [damageDirection, setDamageDirection] = useState<number | null>(null);
   const [loadout, setLoadout] = useState<FpsLoadout>(loadStoredLoadout);
   const [scopeLevel, setScopeLevel] = useState(0);
+  const [killFeed, setKillFeed] = useState<KillFeedItem[]>([]);
+  const feedTimers = useRef(new Set<number>());
+  const [hurt, setHurt] = useState({ key: 0, strength: 0 });
+  useEffect(() => () => { for (const timer of feedTimers.current) window.clearTimeout(timer); }, []);
   // Snapshots chegam 60 vezes por segundo; o HUD só redesenha quando algo visível mudou.
   const combatKey = useRef("");
   const playersKey = useRef("");
@@ -163,8 +187,20 @@ export default function FpsApp({ name, token, onExit, initialJoinCode }: Props) 
           window.clearTimeout(damageTimer.current);
           damageTimer.current = window.setTimeout(() => setDamageDirection(null), 650);
         }
-      } else if (event.type === "kill" && event.victim === myId) notice("Você foi eliminado");
-      else if (event.type === "kill" && event.killer === myId) notice(event.headshot ? "ABATE · TIRO NA CABEÇA" : "ABATE");
+      }
+      if (event.type === "hit" && event.victim === myId) setHurt((value) => ({ key: value.key + 1, strength: Math.min(1, .35 + event.damage / 60) }));
+      if (event.type === "kill") {
+        if (event.victim === myId) notice("Você foi eliminado");
+        // O abate do próprio tiro aparece no hitmarker (animação de kill); aqui vai para o feed.
+        const nameOf = (id: string) => roster.current.find((entry) => entry.id === id)?.name ?? "?";
+        const item: KillFeedItem = {
+          id: event.id, killer: nameOf(event.killer), victim: nameOf(event.victim), weapon: event.weapon, headshot: event.headshot,
+          killerTeam: event.killerTeam, victimTeam: event.victimTeam, mine: event.killer === myId || event.victim === myId,
+        };
+        setKillFeed((current) => current.some((entry) => entry.id === item.id) ? current : [item, ...current].slice(0, KILL_FEED_MAX));
+        const timer = window.setTimeout(() => { feedTimers.current.delete(timer); setKillFeed((current) => current.filter((entry) => entry.id !== item.id)); }, KILL_FEED_MS);
+        feedTimers.current.add(timer);
+      }
     }
   }, []);
   const onPause = useCallback(() => setPaused(true), []);
@@ -229,8 +265,14 @@ export default function FpsApp({ name, token, onExit, initialJoinCode }: Props) 
           </div>
         </div>
 
-        <div className="fps-kill-feed">{room.match?.feed.slice(0, 4).map((item) =>
-          <div key={item.id}><span style={{ color: TEAM_COLOR[item.actorTeam] }}>{item.actor}</span> <i>{FPS_WEAPONS[item.weapon]?.name ?? item.weapon}</i>{item.headshot ? <b className="fps-feed-hs"> ✦ HS</b> : null} <span style={{ color: TEAM_COLOR[item.targetTeam] }}>{item.target}</span></div>)}
+        {hurt.key > 0 && <div key={hurt.key} className="fps-hurt-vignette" style={{ "--hurt": hurt.strength } as CSSProperties} aria-hidden="true" />}
+        <div className="fps-kill-feed" data-testid="fps-kill-feed">{killFeed.map((item) =>
+          <div key={item.id} className={item.mine ? "mine" : undefined}>
+            <span style={{ color: TEAM_COLOR[item.killerTeam] }}>{item.killer}</span>
+            <WeaponIcon weapon={item.weapon} />
+            {item.headshot && <HeadshotIcon />}
+            <span style={{ color: TEAM_COLOR[item.victimTeam] }}>{item.victim}</span>
+          </div>)}
         </div>
         <div className="fps-chat-feed">{chatMessages.map((message) => <div key={message.id}><b>{message.name}:</b> {message.text}</div>)}</div>
         {chatOpen && <form className="fps-chat-input" onSubmit={(event) => { event.preventDefault(); if (chatText.trim()) send("chat", chatText.trim()); setChatText(""); setChatOpen(false); }}>
@@ -312,6 +354,7 @@ export default function FpsApp({ name, token, onExit, initialJoinCode }: Props) 
               <small>A resolução da cena se ajusta sozinha para manter o jogo fluido. "Desempenho" desliga o antisserrilhado e o áudio binaural.</small>
             </div>
             <label className="fps-setting-check"><input type="checkbox" checked={settings.announcer} onChange={(event) => setSettings({ ...settings, announcer: event.target.checked })} /> Voz de "Headshot!" ao matar com tiro na cabeça</label>
+            <label className="fps-setting-check"><input type="checkbox" checked={settings.damageNumbers} onChange={(event) => setSettings({ ...settings, damageNumbers: event.target.checked })} /> Números de dano no ponto do acerto</label>
             <label className="fps-setting-check"><input type="checkbox" checked={settings.showStats} onChange={(event) => setSettings({ ...settings, showStats: event.target.checked })} /> Mostrar FPS e ping</label>
             <button className="fps-secondary" onClick={() => setSettingsOpen(false)}>Voltar</button>
           </> : <>

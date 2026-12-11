@@ -53,6 +53,8 @@ export type FpsSettings = {
   quality: FpsQuality;
   /** Voz anunciando "Headshot!" quando um tiro seu na cabeça mata. */
   announcer: boolean;
+  /** Números de dano flutuando no ponto do acerto. */
+  damageNumbers: boolean;
 };
 
 /** `m_yaw`/`m_pitch` do Source: graus girados por contagem do mouse com sensibilidade 1. */
@@ -88,6 +90,7 @@ export const defaultFpsSettings: FpsSettings = {
   akSkin: "classica",
   quality: "equilibrada",
   announcer: true,
+  damageNumbers: true,
 };
 
 const range = (value: unknown, min: number, max: number, fallback: number) =>
@@ -120,6 +123,7 @@ export function loadFpsSettings(): FpsSettings {
       akSkin: AK_SKINS.some((skin) => skin.id === saved?.akSkin) ? saved!.akSkin as FpsAkSkin : defaultFpsSettings.akSkin,
       quality: FPS_QUALITIES.some((item) => item.id === saved?.quality) ? saved!.quality as FpsQuality : defaultFpsSettings.quality,
       announcer: typeof saved?.announcer === "boolean" ? saved.announcer : defaultFpsSettings.announcer,
+      damageNumbers: typeof saved?.damageNumbers === "boolean" ? saved.damageNumbers : defaultFpsSettings.damageNumbers,
     };
   } catch { return defaultFpsSettings; }
 }
