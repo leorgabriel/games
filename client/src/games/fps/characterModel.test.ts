@@ -80,7 +80,8 @@ describe("avatar movido por osso", () => {
       { ...rest, crouch: 1 }, { ...rest, airborne: true }, { ...rest, pitch: 0.8, kick: 1 }]) {
       const rig = posed(pose);
       const head = at(rig.bones.head);
-      expect(head.y, "cabeça").toBeGreaterThan(1.2);
+      // Agachado de verdade a cabeça desce perto de 1 m (o resto até a hitbox é compressão no FpsScene).
+      expect(head.y, "cabeça").toBeGreaterThan(pose.crouch ? 0.9 : 1.2);
       expect(head.y, "cabeça").toBeLessThan(1.7);
       expect(Math.hypot(head.x, head.z), "cabeça fora do eixo").toBeLessThan(0.3);
       for (const joint of CHARACTER_JOINTS) {

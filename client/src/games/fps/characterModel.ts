@@ -218,6 +218,10 @@ const LIFT = 0.12;
 /** Quanto o quadril pode baixar para o pé alcançar o chão no fim do passo. Mais do que isto
  * e o corpo visto ficaria mais baixo que a caixa de acerto do servidor. */
 const MAX_DROP = 0.05;
+/** Quanto o quadril desce (m) no agachado completo: joelhos dobrados, um pé à frente. */
+export const CROUCH_DROP = 0.42;
+/** Inclinação extra do tronco no agachado (rad). */
+const CROUCH_LEAN = 0.2;
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -315,6 +319,11 @@ export function poseCharacter(rig: CharacterRig, pose: CharacterPose): void {
     const reach = rig.thigh + rig.shin;
     const need = (foot: { y: number; z: number }) => rig.hip - Math.sqrt(Math.max(0.01, reach * reach - foot.z * foot.z)) - foot.y;
     drop = Math.min(MAX_DROP, Math.max(0, Math.max(need(left), need(right))));
+    if (crouch > 0) {
+      // Agachado: quadril desce, pé esquerdo à frente e direito atrás (base de tiro).
+      drop = Math.max(drop, crouch * CROUCH_DROP);
+      left.z += crouch * 0.18; right.z -= crouch * 0.2;
+    }
     const hipY = rig.hip - drop;
     solveLeg(legL, hipY, left.y, left.z, rig.thigh, rig.shin);
     solveLeg(legR, hipY, right.y, right.z, rig.thigh, rig.shin);
@@ -325,7 +334,7 @@ export function poseCharacter(rig: CharacterRig, pose: CharacterPose): void {
   // torce de leve com a passada, que é o que tira o ar de boneco.
   const swing = pose.airborne ? 0 : Math.sin(pose.stride) * gait;
   const flinchPitch = pose.flinchPitch ?? 0, flinchRoll = pose.flinchRoll ?? 0;
-  const lean = crouch * 0.22 - pose.kick * 0.05 + (pose.airborne ? 0 : 0.06 * gait) + flinchPitch + buckle * 0.35;
+  const lean = crouch * (0.22 + CROUCH_LEAN) - pose.kick * 0.05 + (pose.airborne ? 0 : 0.06 * gait) + flinchPitch + buckle * 0.35;
   aim("hips", 0, 0);
   aim("spine", lean, -swing * 0.09, flinchRoll);
   // Cabeça e braços em ângulo absoluto: a cabeça olha para onde a pessoa mira, aconteça o
