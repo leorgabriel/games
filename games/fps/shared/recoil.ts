@@ -30,7 +30,8 @@ const kickPattern = (shots: number, rise: number, sway: number): [number, number
 export const RECOIL_PATTERNS: Record<FpsWeaponId, [number, number][]> = {
   ak47: AK47_PATTERN,
   m4a1: M4A1_PATTERN,
-  awp: [[0, 0], [0, 1]],
+  // AWP: o primeiro tiro sai na mira; insistir sem esperar o ferrolho sobe o cano de vez.
+  awp: kickPattern(5, 1, 0.35),
   shotgun: kickPattern(6, 2.4, 0.5),
   knife: [[0, 0]],
 };

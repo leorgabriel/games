@@ -2,16 +2,17 @@ import { useEffect, useRef } from "react";
 import type { Socket } from "socket.io-client";
 import * as THREE from "three";
 import { fpsMap, type FpsBox, type FpsMapId, type FpsTeam } from "../../../../games/fps/shared/map";
-import { FPS_MAX_PITCH, FPS_PHYSICS, horizontalSpeed, type FpsInput } from "../../../../games/fps/shared/movement";
+import { eyeHeight, FPS_MAX_PITCH, FPS_PHYSICS, horizontalSpeed, type FpsInput } from "../../../../games/fps/shared/movement";
 import { inaccuracy, recoilAt } from "../../../../games/fps/shared/recoil";
 import type { FpsSnapshot, FpsSnapshotPlayer } from "../../../../games/fps/shared/types";
 import { FPS_WEAPONS, loadoutWeapons, weaponForKey, type FpsLoadout, type FpsWeaponId } from "../../../../games/fps/shared/weapons";
 import { FpsSync } from "./FpsSync";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { buildAvatarWeapon, buildViewModel, preloadWeapons, setWeaponEnvironment, type ViewModel } from "./weaponModels";
-import { instantiateCharacter, loadCharacter, preloadCharacters, TEAM_COLOR } from "./characterModel";
+import { ACTION_TIMING, buildAvatarWeapon, buildViewModel, preloadWeapons, setWeaponEnvironment, type AvatarWeapon, type ViewModel } from "./weaponModels";
+import { instantiateCharacter, loadCharacter, poseCharacter, preloadCharacters, STRIDE_PER_METER, TEAM_COLOR, type CharacterRig } from "./characterModel";
 import { FpsAudio } from "./FpsAudio";
+import { mapSurface, type MapSurface, type MapSurfaceName } from "./mapTextures";
 import { lockPointer } from "./pointerLock";
 import { qualityPreset, radiansPerCount, type FpsSettings } from "./fpsSettings";
 
@@ -37,84 +38,6 @@ type Props = {
   /** `scale`: fração da resolução nativa em uso pela resolução dinâmica (1 = cheia). */
   onCombat: (snapshot: FpsSnapshot) => void; onFps: (fps: number, scale: number) => void; onChatOpen: () => void;
   onScope: (level: number) => void;
-};
-
-function surface(base: string, fleck: string): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas"); canvas.width = canvas.height = 128;
-  const ctx = canvas.getContext("2d")!; ctx.fillStyle = base; ctx.fillRect(0, 0, 128, 128);
-  let seed = 23017;
-  for (let i = 0; i < 650; i++) {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const x = seed % 128; seed = (seed * 1664525 + 1013904223) >>> 0;
-    const y = seed % 128; ctx.globalAlpha = .025 + (seed % 7) / 100; ctx.fillStyle = fleck; ctx.fillRect(x, y, 1, 1);
-  }
-  ctx.globalAlpha = 1;
-  const texture = new THREE.CanvasTexture(canvas); texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 2; return texture;
-}
-
-type Paint = (ctx: CanvasRenderingContext2D, size: number, random: () => number) => void;
-/** Textura procedural repetível, semeada para sair igual em toda máquina. */
-function painted(size: number, paint: Paint, seed = 911): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas"); canvas.width = canvas.height = size;
-  let state = seed;
-  const random = () => { state = (state * 1664525 + 1013904223) >>> 0; return state / 0x1_0000_0000; };
-  paint(canvas.getContext("2d")!, size, random);
-  const texture = new THREE.CanvasTexture(canvas); texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4; return texture;
-}
-const grain = (ctx: CanvasRenderingContext2D, size: number, random: () => number, colors: string[], count: number, alpha: number) => {
-  for (let i = 0; i < count; i++) { ctx.globalAlpha = alpha * (0.4 + random()); ctx.fillStyle = colors[i % colors.length]; ctx.fillRect(random() * size, random() * size, 1 + random() * 2, 1 + random() * 2); }
-  ctx.globalAlpha = 1;
-};
-/** Blocos de arenito assentados em fiadas desencontradas (2 m x 2 m por repetição). */
-const sandstonePaint: Paint = (ctx, size, random) => {
-  ctx.fillStyle = "#b99a6c"; ctx.fillRect(0, 0, size, size);
-  const rows = 5, rowH = size / rows;
-  for (let row = 0; row < rows; row++) {
-    const blocks = 3, blockW = size / blocks, shift = row % 2 ? blockW / 2 : 0;
-    for (let b = -1; b < blocks; b++) {
-      const x = b * blockW + shift, y = row * rowH;
-      const light = 0.88 + random() * 0.22;
-      ctx.fillStyle = `rgb(${Math.round(205 * light)},${Math.round(174 * light)},${Math.round(124 * light)})`;
-      ctx.fillRect(x + 2, y + 2, blockW - 4, rowH - 4);
-      ctx.fillStyle = "rgba(255,240,205,.18)"; ctx.fillRect(x + 2, y + 2, blockW - 4, 3);
-      ctx.fillStyle = "rgba(90,60,30,.18)"; ctx.fillRect(x + 2, y + rowH - 6, blockW - 4, 4);
-    }
-  }
-  grain(ctx, size, random, ["#f6e2b8", "#7d6142", "#d9bb8a"], 2600, 0.12);
-};
-/** Reboco gasto: base clara, manchas e partes descascadas mostrando o tijolo. */
-const plasterPaint: Paint = (ctx, size, random) => {
-  ctx.fillStyle = "#d8c3a0"; ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 40; i++) {
-    ctx.globalAlpha = 0.05 + random() * 0.08; ctx.fillStyle = random() > 0.5 ? "#a98b62" : "#efe0c2";
-    ctx.beginPath(); ctx.ellipse(random() * size, random() * size, 8 + random() * 40, 6 + random() * 26, random() * 3, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  for (let i = 0; i < 5; i++) {
-    const x = random() * size, y = random() * size, w = 18 + random() * 30, h = 10 + random() * 16;
-    ctx.fillStyle = "#a9805a"; ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = "rgba(80,55,35,.35)"; ctx.strokeRect(x + .5, y + .5, w, h);
-  }
-  // Barra mais escura perto do chão (a textura repete a cada 4 m; a base fica embaixo).
-  const fade = ctx.createLinearGradient(0, size * 0.78, 0, size); fade.addColorStop(0, "rgba(120,90,60,0)"); fade.addColorStop(1, "rgba(120,90,60,.35)");
-  ctx.fillStyle = fade; ctx.fillRect(0, size * 0.78, size, size * 0.22);
-  grain(ctx, size, random, ["#fff3dc", "#8c7050"], 2200, 0.1);
-};
-/** Tábuas pintadas de verde-azulado, tinta descascada e ferragens escuras. */
-const doorPaint: Paint = (ctx, size, random) => {
-  const planks = 6, w = size / planks;
-  for (let i = 0; i < planks; i++) {
-    const shade = 0.85 + random() * 0.2;
-    ctx.fillStyle = `rgb(${Math.round(52 * shade)},${Math.round(112 * shade)},${Math.round(110 * shade)})`;
-    ctx.fillRect(i * w, 0, w - 2, size);
-    ctx.fillStyle = "#3b2a1c"; ctx.fillRect(i * w + w - 2, 0, 2, size);
-    for (let k = 0; k < 6; k++) { ctx.fillStyle = "#8a6440"; ctx.fillRect(i * w + random() * w * 0.7, random() * size, 3 + random() * 10, 2 + random() * 16); }
-  }
-  ctx.fillStyle = "#2a2622";
-  for (const y of [size * 0.18, size * 0.78]) ctx.fillRect(0, y, size, 7);
-  grain(ctx, size, random, ["#a7d0c6", "#22312e"], 1500, 0.12);
 };
 
 /**
@@ -198,31 +121,31 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
     scene.add(new THREE.HemisphereLight("#e6eefb", "#9d7a52", 2));
     const sun = new THREE.DirectionalLight("#ffe9c2", 2.3); sun.position.set(-25, 40, -15); scene.add(sun);
 
-    const groundTexture = surface("#b08f66", "#f1d8a7"); groundTexture.repeat.set(extent / 4, extent / 4);
-    const mapMaterial = (map: THREE.Texture, roughness: number): THREE.Material => preset.pbrMap
-      ? new THREE.MeshStandardMaterial({ map, roughness })
+    // Nos perfis leves a textura vai sem relevo, que é uma leitura a mais por pixel.
+    const anisotropy = Math.min(preset.pbrMap ? 8 : 4, renderer.capabilities.getMaxAnisotropy());
+    const mapMaterial = (look: MapSurface, map = look.map, bump = look.bump): THREE.Material => preset.pbrMap
+      ? new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: look.bumpScale, roughness: look.roughness })
       : new THREE.MeshLambertMaterial({ map });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(extent, extent), mapMaterial(groundTexture, 1));
+    const surfaces = new Map<MapSurfaceName, MapSurface>();
+    const surfaceFor = (name: MapSurfaceName): MapSurface => {
+      let look = surfaces.get(name);
+      if (!look) { look = mapSurface(name, anisotropy); surfaces.set(name, look); }
+      return look;
+    };
+
+    const groundLook = surfaceFor("ground");
+    for (const texture of [groundLook.map, groundLook.bump]) texture.repeat.set(extent / groundLook.tile, extent / groundLook.tile);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(extent, extent), mapMaterial(groundLook));
     ground.rotation.x = -Math.PI / 2; ground.position.y = -.025; scene.add(ground);
 
-    // Cada material: textura e tamanho da repetição em metros.
-    const surfaces: Record<Exclude<FpsBox["material"], "clip">, [THREE.Texture, number, number]> = {
-      sand: [surface("#c0a277", "#f9e2b5"), 3, .96],
-      stone: [surface("#8d8274", "#d4bd9d"), 3, .95],
-      clay: [surface("#ac7b58", "#e6ac80"), 3, .96],
-      wood: [surface("#7d5c45", "#d5ab76"), 1.5, .88],
-      sandstone: [painted(256, sandstonePaint, 411), 2.5, .95],
-      plaster: [painted(256, plasterPaint, 733), 4, .97],
-      door: [painted(128, doorPaint, 97), 2.2, .85],
-    };
     const mapGeometries: THREE.BufferGeometry[] = [];
     const mapMaterials: THREE.Material[] = [];
     // Mapa com modelo próprio: desenha a malha original; as caixas (só colisão) ficam de fora.
-    for (const name of MAP.model ? [] : Object.keys(surfaces) as (keyof typeof surfaces)[]) {
-      const boxes = MAP.boxes.filter((item) => item.material === name);
-      if (!boxes.length) continue;
-      const [texture, tile, roughness] = surfaces[name];
-      const geometry = mergedBoxes(boxes, tile); const material = mapMaterial(texture, roughness);
+    for (const name of MAP.model ? [] : [...new Set(MAP.boxes.map((item) => item.material))]) {
+      if (name === "clip") continue;
+      const look = surfaceFor(name);
+      const geometry = mergedBoxes(MAP.boxes.filter((item) => item.material === name), look.tile);
+      const material = mapMaterial(look);
       mapGeometries.push(geometry); mapMaterials.push(material);
       scene.add(new THREE.Mesh(geometry, material));
     }
@@ -231,32 +154,46 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
     let mapDisposed = false;
     if (MAP.model) {
       // O GLB vem com UV em metros e uma malha por tipo de superfície (nome do nó).
-      const look: Record<string, [THREE.Texture, number, number] | undefined> = {
-        floor: surfaces.sand, wall: surfaces.plaster, prop: surfaces.wood, wood: surfaces.wood, trunk: [surfaces.wood[0], 0.8, .9],
+      const looks: Record<string, MapSurfaceName | undefined> = {
+        floor: "sand", wall: "plaster", prop: "wood", wood: "wood", trunk: "wood",
       };
       new GLTFLoader().loadAsync(MAP.model).then((gltf) => {
         if (mapDisposed) return;
         gltf.scene.traverse((object) => {
           if (!(object instanceof THREE.Mesh)) return;
           const source = object.material as THREE.MeshStandardMaterial;
-          const surfaceLook = look[object.name];
+          const surfaceName = looks[object.name];
           let material: THREE.Material;
-          if (surfaceLook) {
-            const texture = surfaceLook[0].clone(); texture.repeat.set(1 / surfaceLook[1], 1 / surfaceLook[1]); texture.needsUpdate = true;
-            modelTextures.push(texture);
-            material = mapMaterial(texture, surfaceLook[2]);
+          if (surfaceName) {
+            const look = surfaceFor(surfaceName);
+            const tile = object.name === "trunk" ? 0.8 : look.tile;
+            const [map, bump] = [look.map, look.bump].map((source) => {
+              const copy = source.clone(); copy.repeat.set(1 / tile, 1 / tile); copy.needsUpdate = true;
+              modelTextures.push(copy);
+              return copy;
+            });
+            material = mapMaterial(look, map, bump);
             if (object.name === "trunk") (material as THREE.MeshLambertMaterial).color.set("#8a6a52");
           } else {
-            // Folhagem, postes e detalhes pintados: cor lisa do arquivo (os pintados, mais sóbrios).
+            // Folhagem, postes e detalhes pintados: cor do arquivo. Os pintados são blocos
+            // grandes: ficam mais sóbrios e ganham a textura de pedra, tingida pela cor.
             const color = source.color.clone();
-            if (object.name.startsWith("accent")) color.lerp(new THREE.Color("#8d8577"), .45);
+            const painted = object.name.startsWith("accent");
+            let texture: THREE.Texture | null = null;
+            if (painted) {
+              color.lerp(new THREE.Color("#b9ab92"), .75);
+              const look = surfaceFor("sandstone");
+              texture = look.map.clone(); texture.repeat.set(1 / look.tile, 1 / look.tile); texture.needsUpdate = true;
+              modelTextures.push(texture);
+            }
             material = preset.pbrMap
-              ? new THREE.MeshStandardMaterial({ color, roughness: .9, side: source.side })
-              : new THREE.MeshLambertMaterial({ color, side: source.side });
+              ? new THREE.MeshStandardMaterial({ color, map: texture, roughness: .9, side: source.side })
+              : new THREE.MeshLambertMaterial({ color, map: texture, side: source.side });
           }
           source.dispose(); object.material = material;
           mapGeometries.push(object.geometry); mapMaterials.push(material);
         });
+        gltf.scene.scale.set(MAP.modelScale ?? 1, 1, MAP.modelScale ?? 1);
         scene.add(gltf.scene);
       }).catch(() => { /* sem o visual, a partida segue: a colisão está no servidor */ });
     }
@@ -316,7 +253,15 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
     const spawn = (ownSpawns.length ? ownSpawns : MAP.spawns)[myIndex % (ownSpawns.length || MAP.spawns.length)];
     let yaw = spawn.yaw, pitch = 0;
     type Avatar = {
-      group: THREE.Group; weapons: Map<FpsWeaponId, THREE.Group>; lastX: number; lastZ: number; stepAt: number;
+      group: THREE.Group; weapons: Map<FpsWeaponId, AvatarWeapon>; lastX: number; lastZ: number; stepAt: number;
+      /** Peças articuladas, quando o modelo do soldado já chegou. */
+      rig: CharacterRig | null;
+      /** Fase da passada e altura anterior, para animar o andar e perceber o salto. */
+      stride: number; lastY: number; airborne: boolean;
+      /** 0 a 1 suavizado: o avatar agacha e levanta sem pular de tamanho. */
+      crouch: number;
+      /** Quando o último tiro dele saiu, para o coice, o clarão e o traçado. */
+      firedAt: number; flashUntil: number; tracedAt: number;
       /** Materiais com luz do avatar, coletados quando os modelos chegam (não a cada quadro). */
       materials: THREE.MeshStandardMaterial[] | null;
       /** Último visual aplicado (proteção/morto): os materiais só são tocados quando muda. */
@@ -356,7 +301,7 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
     scene.add(camera);
     const viewModelFor = (id: FpsWeaponId): ViewModel => {
       let model = viewModels.get(id);
-      if (!model) { model = buildViewModel(id, settingsRef.current.akSkin); model.group.visible = false; viewHolder.add(model.group); viewModels.set(id, model); }
+      if (!model) { model = buildViewModel(id, settingsRef.current.akSkin, myTeam); model.group.visible = false; viewHolder.add(model.group); viewModels.set(id, model); }
       return model;
     };
     let currentModel = viewModelFor(selectedWeapon);
@@ -372,12 +317,12 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
     const warmUp = async () => {
       const [[ct, tr]] = await Promise.all([preloadCharacters(), preloadWeapons()]);
       if (disposed) return;
-      warmUpGroup.add(instantiateCharacter(ct, "ct"), instantiateCharacter(tr, "tr"));
+      warmUpGroup.add(instantiateCharacter(ct, "ct").root, instantiateCharacter(tr, "tr").root);
       for (const id of Object.keys(FPS_WEAPONS) as FpsWeaponId[]) warmUpGroup.add(buildAvatarWeapon(id));
       // Os clones de arma são montados quando o modelo (já em cache) resolve: espera um ciclo.
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (disposed) return;
-      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: groundTexture, transparent: true, depthWrite: false }));
+      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: groundLook.map, transparent: true, depthWrite: false }));
       warmUpGroup.add(label);
       const textures = new Set<THREE.Texture>();
       const gather = (root: THREE.Object3D, makeTransparent: boolean) => root.traverse((object) => {
@@ -429,9 +374,13 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
       part(.22, .88, .24, -.13, .44, 0, dark); part(.22, .88, .24, .13, .44, 0, dark);
       part(.22, .25, .22, 0, 1.7, 0, skin);
 
-      const weapons = new Map<FpsWeaponId, THREE.Group>();
-      const entry: Avatar = { group, weapons, lastX: player.x, lastZ: player.z, stepAt: 0, materials: null, look: "", held: null };
+      const weapons = new Map<FpsWeaponId, AvatarWeapon>();
+      const entry: Avatar = {
+        group, weapons, lastX: player.x, lastZ: player.z, stepAt: 0, materials: null, look: "", held: null,
+        rig: null, stride: 0, lastY: player.y, airborne: false, crouch: player.crouched ? 1 : 0, firedAt: 0, flashUntil: 0, tracedAt: 0,
+      };
       const refresh = () => { entry.materials = null; };
+      // Enquanto o soldado não chega, a arma fica numa mão solta na altura do peito.
       const hand = new THREE.Group(); hand.position.set(.15, 1.25, -.1); group.add(hand);
       for (const id of Object.keys(FPS_WEAPONS) as FpsWeaponId[]) {
         const held = buildAvatarWeapon(id, refresh); held.visible = false; hand.add(held); weapons.set(id, held);
@@ -440,8 +389,13 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
       loadCharacter(team).then((asset) => {
         if (disposed) return;
         for (const box of boxes) { group.remove(box); box.geometry.dispose(); (box.material as THREE.Material).dispose(); }
-        group.add(instantiateCharacter(asset, team));
-        hand.position.copy(asset.rightHand);
+        const rig = instantiateCharacter(asset, team);
+        group.add(rig.root);
+        // A arma passa a pender da mão do soldado: assim ela acompanha o coice do braço.
+        group.remove(hand);
+        rig.hand.add(hand);
+        hand.position.set(0, 0, 0);
+        entry.rig = rig;
         refresh();
       }).catch(() => { /* continua com as caixas */ });
 
@@ -468,6 +422,13 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
     };
 
     // ---------- rede ----------
+    // Sons com atraso (a mecânica da arma depois do tiro): guardados para serem cancelados
+    // quando a cena fecha, senão um disparo no fim da partida toca com o jogo já desmontado.
+    const timers = new Set<number>();
+    const later = (ms: number, run: () => void) => {
+      const id = window.setTimeout(() => { timers.delete(id); run(); }, ms);
+      timers.add(id);
+    };
     const lastEvents = new Map<string, number>();
     let serverShotIndex = 0;
     let alive = true;
@@ -486,7 +447,16 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
         lastEvents.set(player.id, event.id);
         const where = { x: player.x, y: player.y + 1.3, z: player.z };
         if (player.id !== myId) {
-          if (event.type === "shot") audio.shot(event.weapon ?? player.weapon, where);
+          if (event.type === "shot" || event.type === "knife") {
+            // Tiro de outro jogador: coice no corpo dele, clarão no cano e traçado da bala.
+            const entry = avatars.get(player.id);
+            if (entry) { entry.firedAt = performance.now(); if (event.type === "shot") entry.flashUntil = entry.firedAt + 55; }
+          }
+          if (event.type === "shot") {
+            audio.shot(event.weapon ?? player.weapon, where);
+            const action = FPS_WEAPONS[event.weapon ?? player.weapon].action;
+            if (action) later(ACTION_TIMING[action].delay, () => (action === "bolt" ? audio.bolt(where) : audio.pump(where)));
+          }
           if (event.type === "knife") audio.knife(where);
           if (event.type === "reload") audio.reload(where);
           if (event.type === "death") audio.death(where);
@@ -633,6 +603,11 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
       if (selectedWeapon === "knife") { audio.knife(); currentModel.onFire(heavy); return; }
       audio.shot(selectedWeapon);
       currentModel.onFire(false);
+      // Coice de vista: sobe na hora e volta sozinho. A AWP dá um tranco; a M4 quase nada.
+      punchPitch += weapon.punch;
+      punchYaw += (Math.random() - .5) * weapon.punch * .7;
+      // Ferrolho da AWP, bomba da escopeta: uma engatilhada por tiro, no mesmo tempo do movimento.
+      if (weapon.action) later(ACTION_TIMING[weapon.action].delay, () => (weapon.action === "bolt" ? audio.bolt() : audio.pump()));
       fireKick = now;
       flashUntil = now + 55;
       if (scopeLevel) { scopeLevel = 0; onScopeRef.current(0); }
@@ -675,6 +650,9 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
 
     // ---------- laço ----------
     let fpsFrames = 0, fpsSince = performance.now(), stepSoundAt = 0, walkPhase = 0, appliedFov = -1;
+    // Estado só visual do movimento: agachamento em curso, coice de vista, inclinação lateral,
+    // e o salto/pouso percebidos no último quadro.
+    let duckBlend = 0, punchPitch = 0, punchYaw = 0, cameraRoll = 0, jumpedNow = false, landedWith = 0;
     const loop = (now: number) => {
       frame = requestAnimationFrame(loop);
       const delta = Math.min(.1, (now - previous) / 1000);
@@ -697,8 +675,21 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
           crouch: active && (keys.has("ControlLeft") || keys.has("ControlRight")),
           walk: active && (keys.has("ShiftLeft") || keys.has("ShiftRight")),
         };
+        const before = sync.body;
         if (enabledRef.current && !pausedRef.current) sync.step(input, pitch, socket);
+        // Saída do chão e volta ao chão, vistas entre dois passos da física: é daqui que saem
+        // o som do salto, o baque do pouso e a afundada da câmera.
+        if (before.grounded && !sync.body.grounded && sync.body.vy > 0) jumpedNow = true;
+        if (!before.grounded && sync.body.grounded) landedWith = Math.max(landedWith, -before.vy);
         jumpQueued = false; accumulator -= FPS_PHYSICS.tickSeconds;
+      }
+      if (jumpedNow) { audio.jump(); jumpedNow = false; }
+      if (landedWith > 0) {
+        // Queda curta é só um toque; de alto, o baque sacode a vista e se ouve de longe.
+        const hard = Math.max(0, (landedWith - FPS_PHYSICS.landSpeed) / 8);
+        audio.land(1 + hard * 1.4);
+        punchPitch -= 0.03 + hard * 0.09;
+        landedWith = 0;
       }
       sync.smoothVisual(delta);
       const body = sync.body;
@@ -715,15 +706,34 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
 
       const speed = horizontalSpeed(body);
       const moving = active && speed > .6;
-      walkPhase += delta * (moving ? 10 : 2);
-      const bob = moving && body.grounded ? Math.sin(walkPhase) * .018 : 0;
-      camera.position.set(body.x + sync.visualX,
-        body.y + sync.visualY + (body.crouched ? FPS_PHYSICS.eyeCrouching : FPS_PHYSICS.eyeStanding) + bob,
-        body.z + sync.visualZ);
+      // A cadência da passada acompanha a velocidade: andando com Shift o balanço é lento e
+      // curto, correndo é rápido e largo — e agachado quase não existe.
+      const gait = Math.min(1, speed / FPS_PHYSICS.maxSpeed);
+      walkPhase += delta * (moving ? 6 + gait * 7 : 2);
+      const amplitude = moving && body.grounded ? (body.crouched ? .008 : .012 + gait * .016) : 0;
+      // Duas ondas: a vertical sobe e desce a cada passo, a lateral balança a cada dois.
+      const bob = Math.sin(walkPhase * 2) * amplitude;
+      const sway = Math.sin(walkPhase) * amplitude * 1.1;
+
+      // Agachar: a caixa muda na hora (o servidor manda), só a vista desce suave.
+      duckBlend += ((body.crouched ? 1 : 0) - duckBlend) * (1 - Math.exp(-delta / FPS_PHYSICS.duckSeconds));
+      // Coice de vista: volta sozinho e não entra na pontaria (ver `punch` em weapons.ts).
+      const settle = Math.exp(-7 * delta);
+      punchPitch *= settle; punchYaw *= settle;
+      // Inclinação ao andar de lado, como o cl_rollangle do Source: o corpo pende para fora
+      // da curva. Sai da velocidade projetada no eixo lateral do olhar.
+      const lateral = body.vx * Math.cos(yaw) - body.vz * Math.sin(yaw);
+      const wantedRoll = -Math.max(-1, Math.min(1, lateral / 5.08)) * .026;
+      cameraRoll += (wantedRoll - cameraRoll) * (1 - Math.exp(-9 * delta));
+
+      camera.position.set(body.x + sync.visualX + sway * Math.cos(yaw),
+        body.y + sync.visualY + eyeHeight(duckBlend) + bob,
+        body.z + sync.visualZ - sway * Math.sin(yaw));
       const spectated = spectatingId ? sync.remotePlayer(spectatingId, now) : null;
       camera.rotation.order = "YXZ";
-      camera.rotation.y = spectated?.yaw ?? yaw + recoilYaw;
-      camera.rotation.x = spectated?.pitch ?? pitch + recoilPitch;
+      camera.rotation.y = spectated?.yaw ?? yaw + recoilYaw + punchYaw;
+      camera.rotation.x = spectated?.pitch ?? pitch + recoilPitch + punchPitch;
+      camera.rotation.z = spectated ? 0 : cameraRoll;
       if (spectated) camera.position.set(spectated.x, spectated.y + 1.5, spectated.z);
 
       // Passos próprios: silenciosos com Shift, como no CS.
@@ -732,12 +742,15 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
         stepSoundAt = now + (body.crouched ? 620 : 420);
       }
 
-      // Modelo em primeira pessoa: saque, coice e recarga.
+      // Modelo em primeira pessoa: saque, coice, recarga e o balanço de quem anda.
       const draw = Math.max(0, (drawUntil - now) / 320);
-      const kick = Math.max(0, 1 - (now - fireKick) / 110);
+      // A arma recua na proporção do coice da própria arma, não de um valor fixo para todas.
+      const kick = Math.max(0, 1 - (now - fireKick) / 110) * (weapon.punch / .013);
       const reloading = now < reloadUntil;
-      viewHolder.position.set(0, -.02 + Math.abs(bob) * .5 - draw * .22 - (reloading ? .12 : 0), kick * .07);
-      viewHolder.rotation.set(-kick * .06 - (reloading ? .35 : 0), draw * .5, reloading ? .2 : 0);
+      viewHolder.position.set(sway * 1.6 - kick * .012,
+        -.02 + bob * .9 - draw * .22 - (reloading ? .12 : 0) - punchPitch * .25,
+        kick * .05);
+      viewHolder.rotation.set(-kick * .05 - (reloading ? .35 : 0), draw * .5 + sway * 2.2, (reloading ? .2 : 0) - cameraRoll * 1.4);
       viewHolder.visible = !scopeLevel && !spectated;
       viewCamera.quaternion.copy(camera.quaternion);
       currentModel.setFlash(now < flashUntil);
@@ -776,16 +789,50 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
         group.visible = pose.connected;
         group.position.set(pose.x, pose.y, pose.z);
         group.rotation.y = pose.yaw;
-        group.scale.y = pose.alive ? pose.crouched ? FPS_PHYSICS.crouchingHeight / FPS_PHYSICS.standingHeight : 1 : .5;
+        // O agachado é uma compressão em Y do corpo inteiro porque é assim que o servidor
+        // encolhe as hitboxes (ver hitboxes.ts): o que se vê é exatamente o que se acerta.
+        // Só a transição é suavizada, para não haver salto de tamanho.
+        entry.crouch += ((pose.crouched ? 1 : 0) - entry.crouch) * (1 - Math.exp(-delta / FPS_PHYSICS.duckSeconds));
+        const squash = 1 - entry.crouch * (1 - FPS_PHYSICS.crouchingHeight / FPS_PHYSICS.standingHeight);
+        group.scale.y = pose.alive ? squash : .5;
         group.rotation.z = pose.alive ? 0 : Math.PI / 2;
         const holding = pose.alive ? pose.weapon : null;
         if (holding !== entry.held) { for (const [weaponId, held] of weapons) held.visible = weaponId === holding; entry.held = holding; }
         const travelled = Math.hypot(pose.x - entry.lastX, pose.z - entry.lastZ);
         const remoteSpeed = travelled / Math.max(delta, 1e-3);
-        entry.lastX = pose.x; entry.lastZ = pose.z;
+        // Fora do chão: a altura muda rápido sem ser degrau. É o que dá para saber daqui,
+        // porque o instantâneo da rede não traz o `grounded` dos outros.
+        const climb = (pose.y - entry.lastY) / Math.max(delta, 1e-3);
+        entry.airborne = pose.alive && Math.abs(climb) > 1.8;
+        entry.lastX = pose.x; entry.lastZ = pose.z; entry.lastY = pose.y;
         if (pose.alive && !pose.walking && remoteSpeed > 1.4 && now >= entry.stepAt) {
           audio.step({ x: pose.x, y: pose.y + .2, z: pose.z }, Math.min(1, remoteSpeed / FPS_PHYSICS.maxSpeed));
           entry.stepAt = now + (pose.crouched ? 620 : 420);
+        }
+
+        // Passada: a fase avança com o caminho andado, então a perna não corre no lugar.
+        if (pose.alive && !entry.airborne) entry.stride += travelled * STRIDE_PER_METER;
+        const held = holding ? weapons.get(holding) : undefined;
+        const flash = held?.userData.flash;
+        if (flash) flash.visible = now < entry.flashUntil;
+        if (entry.rig) {
+          poseCharacter(entry.rig, {
+            speed: pose.alive ? remoteSpeed : 0,
+            stride: entry.stride,
+            crouch: entry.crouch,
+            pitch: pose.alive ? pose.pitch : 0,
+            airborne: entry.airborne,
+            kick: pose.alive ? Math.max(0, 1 - (now - entry.firedAt) / 150) : 0,
+          });
+        }
+        // Traçado do tiro inimigo, saindo da boca do cano na direção em que ele olha.
+        // Um por disparo: sem a marca, um quadro rápido gastaria vários traçados no mesmo tiro.
+        if (flash && entry.firedAt !== entry.tracedAt && now < entry.flashUntil) {
+          entry.tracedAt = entry.firedAt;
+          flash.getWorldPosition(tracerStart);
+          tracerDirection.set(-Math.sin(pose.yaw) * Math.cos(pose.pitch), Math.sin(pose.pitch), -Math.cos(pose.yaw) * Math.cos(pose.pitch));
+          tracerEnd.copy(tracerStart).addScaledVector(tracerDirection, 26);
+          showTracer(tracerStart, tracerEnd, now);
         }
         if (!entry.materials) collectAvatarMaterials(entry);
         const shielded = pose.protectedUntil > wallClock;
@@ -811,6 +858,7 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
     return () => {
       disposed = true; mapDisposed = true;
       for (const texture of modelTextures) texture.dispose();
+      for (const look of surfaces.values()) { look.map.dispose(); look.bump.dispose(); }
       cancelAnimationFrame(frame); observer.disconnect();
       renderer.domElement.removeEventListener("click", click);
       renderer.domElement.removeEventListener("mousedown", mouseDown);
@@ -822,6 +870,7 @@ export function FpsScene({ socket, myId, myIndex, ping, mapId, myTeam, enabled =
       window.removeEventListener("keyup", keyUp);
       window.removeEventListener("blur", blur);
       if (firing) window.clearInterval(firing);
+      for (const id of timers) window.clearTimeout(id);
       socket?.off("snapshot", onSnapshot); socket?.off("disconnect", resetConnection); socket?.off("connect", resetConnection);
       audio.close();
       if (locked()) document.exitPointerLock();

@@ -2,3 +2,9 @@ node_modules/
 dist/
 .env
 .npm-cache/
+
+# Arquivos de origem dos modelos 3D do FPS (FBX, OBJ do ZBrush, texturas, zips): ~3 GB que
+# não entram no repositório. Quem for regerar os modelos precisa deles na máquina; o que o
+# jogo usa são os GLB já prontos em client/public/models/fps/, esses sim versionados.
+# Ver "npm run build:fps-assets" no README.
+docs/referencias/

@@ -3,15 +3,27 @@ import type { FpsWeaponId } from "../../../../games/fps/shared/weapons";
 type Vec3 = { x: number; y: number; z: number };
 
 /**
- * Perfil sonoro de cada arma. O tiro é montado em três camadas — estalo (ruído agudo),
- * corpo (oscilador grave em queda) e cauda (ruído filtrado, fazendo as vezes de reverberação) —
- * porque no Counter-Strike o som é informação de jogo: dá para saber qual arma dispara e de onde.
+ * Perfil sonoro de cada arma. O tiro é montado em camadas — estalo (ruído agudo), corpo
+ * (oscilador grave em queda), baque de sub-grave e cauda (ruído filtrado, fazendo as vezes de
+ * reverberação) — porque no Counter-Strike o som é informação de jogo: dá para saber qual arma
+ * dispara e de onde. Quem tem `echo` ganha também um retorno atrasado, o estouro batendo nas
+ * paredes: é o que faz a AWP soar como um rifle grande e não como um fuzil qualquer.
  */
-const profiles: Record<FpsWeaponId, { body: number; crack: number; tail: number; gain: number }> = {
-  ak47: { body: 110, crack: 2400, tail: 0.34, gain: 1 },
-  m4a1: { body: 140, crack: 2900, tail: 0.28, gain: 0.9 },
-  awp: { body: 70, crack: 1800, tail: 0.55, gain: 1.25 },
-  shotgun: { body: 80, crack: 1500, tail: 0.5, gain: 1.2 },
+type ShotProfile = {
+  body: number; crack: number; tail: number; gain: number;
+  /** Sub-grave (Hz) e seu peso: o soco que se sente no peito. */
+  sub?: number; subGain?: number;
+  /** Corte da cauda: mais baixo, eco mais distante e mais longo. */
+  tailFreq?: number;
+  /** Retorno do estouro: atraso em segundos e peso. */
+  echo?: [number, number];
+};
+const profiles: Record<FpsWeaponId, ShotProfile> = {
+  ak47: { body: 110, crack: 2400, tail: 0.34, gain: 1, sub: 70, subGain: 0.18, tailFreq: 900 },
+  m4a1: { body: 140, crack: 2900, tail: 0.28, gain: 0.9, sub: 85, subGain: 0.14, tailFreq: 1000 },
+  // AWP: estouro seco e muito mais alto, baque de sub-grave e cauda longa com dois retornos.
+  awp: { body: 58, crack: 2300, tail: 1, gain: 1.55, sub: 40, subGain: 0.5, tailFreq: 520, echo: [0.13, 0.4] },
+  shotgun: { body: 72, crack: 1500, tail: 0.6, gain: 1.3, sub: 52, subGain: 0.34, tailFreq: 700, echo: [0.1, 0.22] },
   knife: { body: 320, crack: 4200, tail: 0.1, gain: 0.5 },
 };
 
@@ -127,7 +139,50 @@ export class FpsAudio {
     const level = this.volume() * profile.gain;
     this.burst(destination, { frequency: profile.crack, q: 0.8, type: "highpass", gain: level * 0.5, decay: 0.05 });
     this.tone(destination, { from: profile.body, to: profile.body * 0.4, type: "sawtooth", gain: level * 0.34, decay: 0.12 });
-    this.burst(destination, { frequency: 900, q: 0.6, type: "lowpass", gain: level * 0.16, decay: profile.tail, delay: 0.02 });
+    if (profile.sub) this.tone(destination, { from: profile.sub, to: profile.sub * 0.45, type: "sine", gain: level * profile.subGain!, decay: 0.2 });
+    this.burst(destination, { frequency: profile.tailFreq ?? 900, q: 0.6, type: "lowpass", gain: level * 0.16, decay: profile.tail, delay: 0.02 });
+    if (profile.echo) {
+      const [delay, weight] = profile.echo;
+      this.burst(destination, { frequency: (profile.tailFreq ?? 900) * 0.8, q: 0.7, type: "lowpass", gain: level * 0.18 * weight, decay: profile.tail * 0.7, delay });
+      this.burst(destination, { frequency: (profile.tailFreq ?? 900) * 0.6, q: 0.7, type: "lowpass", gain: level * 0.1 * weight, decay: profile.tail, delay: delay * 2.6 });
+    }
+  }
+
+  /** Ferrolho da AWP: o repuxe e o fecho, metálicos e pesados. */
+  bolt(at?: Vec3): void {
+    if (!this.ready()) return;
+    const destination = this.sink(at);
+    const level = this.volume() * 0.34;
+    this.burst(destination, { frequency: 2500, q: 2.6, type: "bandpass", gain: level, decay: 0.07 });
+    this.burst(destination, { frequency: 1500, q: 1.8, type: "bandpass", gain: level * 0.7, decay: 0.05, delay: 0.1 });
+    this.burst(destination, { frequency: 1900, q: 3, type: "bandpass", gain: level * 1.1, decay: 0.06, delay: 0.3 });
+  }
+
+  /** Engatilhada da escopeta: a bomba indo atrás (casquinha fora) e voltando à frente. */
+  pump(at?: Vec3): void {
+    if (!this.ready()) return;
+    const destination = this.sink(at);
+    const level = this.volume() * 0.4;
+    this.burst(destination, { frequency: 1100, q: 1.2, type: "bandpass", gain: level, decay: 0.09 });
+    this.burst(destination, { frequency: 3000, q: 2.4, type: "bandpass", gain: level * 0.45, decay: 0.05, delay: 0.04 });
+    this.burst(destination, { frequency: 820, q: 1, type: "bandpass", gain: level * 1.15, decay: 0.11, delay: 0.21 });
+    this.burst(destination, { frequency: 2400, q: 2.2, type: "bandpass", gain: level * 0.4, decay: 0.05, delay: 0.25 });
+  }
+
+  /** Impulso do salto: pano e equipamento, discreto. */
+  jump(at?: Vec3): void {
+    if (!this.ready()) return;
+    this.burst(this.sink(at), { frequency: 420, q: 0.8, type: "lowpass", gain: this.volume() * 0.1, decay: 0.07 });
+  }
+
+  /** Pouso: baque grave com peso proporcional à queda, mais o tinido do equipamento. */
+  land(intensity = 1, at?: Vec3): void {
+    if (!this.ready()) return;
+    const destination = this.sink(at);
+    const level = this.volume() * 0.26 * Math.min(1.4, intensity);
+    this.tone(destination, { from: 150, to: 60, type: "triangle", gain: level, decay: 0.16 });
+    this.burst(destination, { frequency: 300, q: 0.9, type: "lowpass", gain: level * 0.8, decay: 0.12 });
+    if (intensity > 1) this.burst(destination, { frequency: 2600, q: 2.5, type: "bandpass", gain: level * 0.3, decay: 0.07, delay: 0.02 });
   }
 
   knife(at?: Vec3): void {

@@ -21,13 +21,13 @@ function arena(bot: [number, number], human: [number, number]) {
 
 describe("IA de bots FPS", () => {
   it("enxerga em campo aberto e é bloqueado pelas paredes do mid", () => {
-    expect(fpsHasLineOfSight({ x: -36, y: 1.6, z: 38 }, { x: -30, y: 1.3, z: 38 })).toBe(true);
-    // O corredor central tem parede em x = -8 e x = 8: atravessar o mapa na altura z = 16 é bloqueado.
-    expect(fpsHasLineOfSight({ x: -20, y: 1.6, z: 16 }, { x: 20, y: 1.3, z: 16 })).toBe(false);
+    expect(fpsHasLineOfSight({ x: -23.4, y: 1.6, z: 24.7 }, { x: -17.4, y: 1.3, z: 24.7 })).toBe(true);
+    // O corredor central tem parede em x = -5,2 e x = 5,2: atravessar o mapa na altura z = 10,4 é bloqueado.
+    expect(fpsHasLineOfSight({ x: -13, y: 1.6, z: 10.4 }, { x: 13, y: 1.3, z: 10.4 })).toBe(false);
   });
 
   it("segue waypoints quando não encontra alvo visível", () => {
-    const { world, botActor, brains } = arena([-20, 16], [20, 16]);
+    const { world, botActor, brains } = arena([-13, 10.4], [13, 10.4]);
     advanceFpsBots(world, players, brains, "medio", 1000);
     expect(botActor.queue).toHaveLength(1);
     expect(botActor.queue[0].input.forward).toBeGreaterThan(0);
@@ -35,7 +35,7 @@ describe("IA de bots FPS", () => {
   });
 
   it("espera o tempo de reação antes de disparar contra um alvo visível", () => {
-    const { world, botActor, humanActor, brains } = arena([-36, 38], [-30, 38]);
+    const { world, botActor, humanActor, brains } = arena([-23.4, 24.7], [-17.4, 24.7]);
     advanceFpsBots(world, players, brains, "medio", 1000);
     expect(botActor.shots).toBe(0);
     advanceFpsBots(world, players, brains, "medio", 1700);
@@ -44,7 +44,7 @@ describe("IA de bots FPS", () => {
   });
 
   it("freia para atirar em vez de disparar correndo", () => {
-    const { world, botActor, brains } = arena([-36, 38], [-30, 38]);
+    const { world, botActor, brains } = arena([-23.4, 24.7], [-17.4, 24.7]);
     // Bot já em deslocamento, como se vinha correndo por um corredor.
     botActor.body.vx = 5; botActor.body.vz = 2;
     expect(horizontalSpeed(botActor.body)).toBeGreaterThan(2);
@@ -69,9 +69,9 @@ describe("IA de bots FPS", () => {
   });
 
   it("o bot difícil compensa o recuo mais que o fácil", () => {
-    const alvoLonge: [number, number] = [-30, 38];
-    const facil = arena([-36, 38], alvoLonge);
-    const dificil = arena([-36, 38], alvoLonge);
+    const alvoLonge: [number, number] = [-17.4, 24.7];
+    const facil = arena([-23.4, 24.7], alvoLonge);
+    const dificil = arena([-23.4, 24.7], alvoLonge);
     for (const [cenario, nivel] of [[facil, "facil"], [dificil, "dificil"]] as const) {
       cenario.botActor.shotIndex = 8;
       advanceFpsBots(cenario.world, players, cenario.brains, nivel, 1000);
@@ -84,7 +84,7 @@ describe("IA de bots FPS", () => {
   });
 
   it("a precisão cresce com a dificuldade e cai com a distância", () => {
-    // Banco determinístico: bot contra alvo parado na faixa aberta em z = 38, sem paredes
+    // Banco determinístico: bot contra alvo parado numa faixa aberta (z = 38, além das muralhas), sem paredes
     // no caminho. Sem perambulação pelo mapa, o resultado é estável e comparável entre níveis.
     const bench = (nivel: Parameters<typeof advanceFpsBots>[3], distancia: number) => {
       const world = createFpsWorld(players);
@@ -118,7 +118,7 @@ describe("IA de bots FPS", () => {
   });
 
   it("com pouca vida procura um ponto fora da vista do inimigo", () => {
-    const { world, botActor, humanActor, brains } = arena([-36, 38], [-30, 38]);
+    const { world, botActor, humanActor, brains } = arena([-23.4, 24.7], [-17.4, 24.7]);
     botActor.health = 20;
     advanceFpsBots(world, players, brains, "medio", 1000);
     const brain = brains.get("bot")!;
@@ -128,7 +128,7 @@ describe("IA de bots FPS", () => {
   });
 
   it("ouve um tiro atrás da parede e vai investigar", () => {
-    const { world, botActor, humanActor, brains } = arena([-20, 16], [0, 16]);
+    const { world, botActor, humanActor, brains } = arena([-13, 10.4], [0, 10.4]);
     humanActor.lastShotAt = 1000;
     advanceFpsBots(world, players, brains, "medio", 1100);
     expect(brains.get("bot")!.mode).toBe("hunt");

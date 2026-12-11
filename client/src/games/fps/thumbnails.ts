@@ -132,6 +132,7 @@ async function buildMap(id: FpsMapId): Promise<THREE.Object3D> {
       const material = child.material as THREE.MeshStandardMaterial;
       if (color) material.color.set(color); else if (child.name.startsWith("accent")) material.color.lerp(new THREE.Color("#8d8577"), .45);
     });
+    gltf.scene.scale.set(map.modelScale ?? 1, 1, map.modelScale ?? 1);
     group.add(gltf.scene);
   } else {
     const geometry = new THREE.BoxGeometry(1, 1, 1);
@@ -158,7 +159,7 @@ export const mapThumbnail = (id: FpsMapId) => thumbnail(`map:${id}`, () => build
 export const characterThumbnail = (team: FpsTeam) => thumbnail(`character:${team}`, async () => {
   const asset = await loadCharacter(team);
   const group = new THREE.Group();
-  const body = instantiateCharacter(asset, team);
+  const body = instantiateCharacter(asset, team).root;
   // De frente, levemente de lado: CT olha para a direita da imagem, TR para a esquerda.
   body.rotation.y = Math.PI + (team === "ct" ? -.45 : .45);
   group.add(body);
