@@ -15,6 +15,9 @@ import "./style.css";
 import { PokerTable } from "./games/poker/PokerTable";
 import { BlackjackTable } from "./games/blackjack/BlackjackTable";
 import { CachetaTable } from "./games/cacheta/CachetaTable";
+import { GAMES, gameEntry, type GameEntry, type GameId, type RoomGameEntry } from "./games/registry";
+import { GamesHub, GamesTopbar } from "./hub/GamesHub";
+import { readStored, writeStored } from "./hub/storage";
 const FpsApp = React.lazy(() => import("./games/fps/FpsApp"));
 
 const glyph: Record<string, string> = {
@@ -31,16 +34,6 @@ const suitName: Record<string, string> = {
 };
 const colors = ["blue", "red"];
 const teamName = (team: Team) => (team === 0 ? "Azul" : "Vermelho");
-const defaultConfig = (): Config => ({
-  gameType: "truco",
-  variant: "paulista",
-  seats: 4,
-  target: 12,
-  turnSeconds: 0,
-  rules: defaultRules("paulista"),
-  poker: { startingStack: 10000, smallBlind: 50, bigBlind: 100, levelMinutes: 10 },
-  blackjack: { startingStack: 10000, minBet: 10, maxBet: 1000 },
-});
 
 function CardFace({
   card,
@@ -127,27 +120,30 @@ function HostSwap({
 }
 
 function App() {
-  const [name, setName] = useState(localStorage.getItem("truco-name") || "");
+  const [name, setName] = useState(() => readStored("name") || "");
   const [fpsMode, setFpsMode] = useState(false);
+  // Código de sala FPS escolhido na hub: o FpsApp entra nela assim que conecta.
+  const [fpsJoinCode, setFpsJoinCode] = useState<string | undefined>();
+  // O token identifica o jogador para reconectar; a chave antiga "truco-token" é lida como reserva.
   const [token] = useState(() => {
-    const saved = localStorage.getItem("truco-token");
+    const saved = readStored("token");
     if (saved) return saved;
     const fresh = makeToken();
-    localStorage.setItem("truco-token", fresh);
+    writeStored("token", fresh);
     return fresh;
   });
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [view, setView] = useState<View | null>(null);
-  const [config, setConfig] = useState<Config>(defaultConfig);
-  const [joinCode, setJoinCode] = useState("");
+  const [config, setConfig] = useState<Config>(() => gameEntry("truco").defaultConfig());
   const [creating, setCreating] = useState(false);
-  const [help, setHelp] = useState(false);
+  // Jogo aberto no guia rápido (null = fechado).
+  const [help, setHelp] = useState<GameId | null>(null);
   const [chat, setChat] = useState("");
   const [covered, setCovered] = useState(false);
   const [error, setError] = useState("");
-  const [mute, setMute] = useState(localStorage.getItem("truco-mute") === "1");
+  const [mute, setMute] = useState(() => readStored("mute") === "1");
   const [music, setMusic] = useState(false);
   const [volume, setVolume] = useState(0.35);
   const [clock, setClock] = useState(Date.now());
@@ -282,26 +278,34 @@ function App() {
   };
   const act = (value: ClientAction) => emit("action", value);
   const saveName = () => {
-    localStorage.setItem("truco-name", name.trim());
-    return !!name.trim();
+    writeStored("name", name.trim());
+    if (name.trim()) return true;
+    setError("Digite seu apelido");
+    setTimeout(() => setError(""), 4500);
+    document.getElementById("nickname")?.focus();
+    return false;
   };
-  const openFps = () => {
-    if (!saveName()) { setError("Digite seu apelido"); return; }
+  const openFps = (code?: string) => {
+    if (!saveName()) return;
+    setFpsJoinCode(code);
     setFpsMode(true);
   };
-  const create = () => {
-    if (!saveName()) {
-      setError("Digite seu apelido");
+  const playGame = (game: GameEntry) => {
+    if (game.transport === "fps") {
+      openFps();
       return;
     }
+    if (config.gameType !== game.id) setConfig(game.defaultConfig());
+    setCreating(true);
+  };
+  const createEntry = gameEntry(config.gameType);
+  const create = () => {
+    if (!saveName()) return;
     emit("create", { name: name.trim(), config });
     setCreating(false);
   };
   const join = (code: string) => {
-    if (!saveName()) {
-      setError("Digite seu apelido");
-      return;
-    }
+    if (!saveName()) return;
     emit("join", { code, name: name.trim() });
   };
   const isMyTurn =
@@ -365,50 +369,25 @@ function App() {
     view && view.current.length === 0 ? view.tricks.at(-1) : undefined;
   const displayPlays = completedTrick?.plays ?? view?.current ?? [];
 
-  if (fpsMode) return <React.Suspense fallback={<div className="fps-loading">Preparando arena FPS…</div>}><FpsApp name={name.trim()} token={token} onExit={() => setFpsMode(false)} /></React.Suspense>;
+  if (fpsMode) return <React.Suspense fallback={<div className="fps-loading">Preparando arena FPS…</div>}><FpsApp name={name.trim()} token={token} initialJoinCode={fpsJoinCode} onExit={() => { setFpsMode(false); setFpsJoinCode(undefined); }} /></React.Suspense>;
+  const viewEntry: RoomGameEntry | null = view ? gameEntry(view.gameType) : null;
+  const helpEntry = help ? gameEntry(help) : null;
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-symbol">
-            T<span>♠</span>
-          </div>
-          <div>
-            <strong>TRUCO</strong>
-            <small>DE MESA</small>
-          </div>
-        </div>
-        <div className="top-actions">
-          <span className={`connection ${connected ? "online" : ""}`}>
-            {connected ? "Conectado" : "Reconectando"}
-          </span>
-          <button
-            className="icon-button"
-            onClick={() => setHelp(true)}
-            aria-label="Como jogar"
-          >
-            ?
-          </button>
-          <button
-            className="icon-button"
-            onClick={() => setMusic(!music)}
-            aria-label={music ? "Pausar música" : "Tocar música"}
-          >
-            {music ? "♫" : "♬"}
-          </button>
-          <button
-            className="icon-button"
-            onClick={() => {
-              setMute(!mute);
-              localStorage.setItem("truco-mute", mute ? "0" : "1");
-            }}
-            aria-label={mute ? "Ativar som" : "Silenciar"}
-          >
-            {mute ? "♪̸" : "♪"}
-          </button>
-        </div>
-      </header>
+      <GamesTopbar
+        connected={connected}
+        music={music}
+        mute={mute}
+        subtitle={viewEntry?.name.toUpperCase()}
+        onHelp={() => setHelp(view?.gameType ?? config.gameType ?? "truco")}
+        onMusic={() => setMusic(!music)}
+        onMute={() => {
+          setMute(!mute);
+          writeStored("mute", mute ? "0" : "1");
+        }}
+        nickname={view ? undefined : { value: name, onChange: setName, onCommit: () => writeStored("name", name.trim()) }}
+      />
       {view?.phase === "lobby" && view.host && (
         <HostSwap
           players={view.players}
@@ -417,87 +396,13 @@ function App() {
       )}
       <AnimatePresence mode="wait">
         {!view ? (
-          <motion.main
+          <GamesHub
             key="home"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            className="home"
-          >
-            <div className="hero">
-              <div className="eyebrow">A MESA ESTÁ POSTA</div>
-              <h1>
-                Truco, pôquer, blackjack e cacheta para reunir <em>todo mundo.</em>
-              </h1>
-              <p>
-                Crie uma sala, escolha seu jogo, chame seus amigos e jogue pela rede local.
-              </p>
-              <div className="hero-cards">
-                <CardFace card={{ id: "4-clubs", rank: "4", suit: "clubs" }} />
-                <CardFace
-                  card={{ id: "7-hearts", rank: "7", suit: "hearts" }}
-                />
-                <CardFace back />
-              </div>
-            </div>
-            <section className="home-panel">
-              <label className="field-label" htmlFor="nickname">
-                SEU APELIDO
-              </label>
-              <input
-                id="nickname"
-                maxLength={22}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Como vão te chamar na mesa?"
-              />
-              <button className="primary big" onClick={() => setCreating(true)}>
-                Criar nova sala
-              </button>
-              <button className="fps-home-entry" onClick={openFps}>
-                <span className="fps-home-icon">✧</span><span><strong>Jogar FPS</strong><small>Explore a arena 3D na rede local</small></span><b>↗</b>
-              </button>
-              <div className="separator">
-                <span>ou entre na mesa</span>
-              </div>
-              <div className="join-row">
-                <input
-                  aria-label="Código da sala"
-                  maxLength={5}
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  placeholder="CÓDIGO"
-                />
-                <button className="secondary" onClick={() => join(joinCode)}>
-                  Entrar
-                </button>
-              </div>
-              <div className="open-rooms">
-                <h3>
-                  Salas abertas <span>{rooms.length}</span>
-                </h3>
-                {rooms.length ? (
-                  rooms.map((room) => (
-                    <button
-                      key={room.code}
-                      onClick={() => join(room.code)}
-                      className="room-row"
-                    >
-                      <span className="room-code">{room.code}</span>
-                      <span>
-                        {room.gameType === "cacheta" ? "Cacheta" : room.gameType === "blackjack" ? "Blackjack · 21" : room.gameType === "poker" ? "Poker · Texas Hold’em" : `${room.variant === "paulista" ? "Paulista" : "Mineiro"} · ${room.seats / 2}x${room.seats / 2}`}
-                      </span>
-                      <strong>
-                        {room.occupied}/{room.seats}
-                      </strong>
-                    </button>
-                  ))
-                ) : (
-                  <p>Nenhuma sala aberta. Comece a primeira!</p>
-                )}
-              </div>
-            </section>
-          </motion.main>
+            rooms={rooms}
+            onPlay={playGame}
+            onJoinRoom={join}
+            onJoinFps={(code) => openFps(code)}
+          />
         ) : view.phase === "lobby" ? (
           <motion.main
             key="lobby"
@@ -611,7 +516,7 @@ function App() {
                 {view.host && (
                   <button
                     className="primary big"
-                    disabled={view.gameType === "blackjack" ? view.players.every((p) => !p) : view.gameType === "poker" || view.gameType === "cacheta" ? view.players.filter(Boolean).length < 2 : new Set(view.players.flatMap((player, seat) => player ? [seat % 2] : [])).size < 2}
+                    disabled={!viewEntry!.canStart(view)}
                     onClick={() => emit("start")}
                   >
                     Começar partida
@@ -625,12 +530,12 @@ function App() {
                 <h2>Configuração da partida</h2>
                 <div className="detail">
                   <span>Variante</span>
-                  <strong>{view.gameType === "cacheta" ? "Cacheta" : view.gameType === "blackjack" ? "Blackjack" : view.gameType === "poker" ? "Texas Hold’em" : `Truco ${view.config.variant === "paulista" ? "Paulista" : "Mineiro"}`}</strong>
+                  <strong>{viewEntry!.variantLabel(view.config)}</strong>
                 </div>
                 <div className="detail">
                   <span>Formato</span>
                   <strong>
-                    {view.gameType !== "truco" ? `${view.config.seats} lugares` : `${view.config.seats / 2}x${view.config.seats / 2}`}
+                    {viewEntry!.formatLabel(view.config)}
                   </strong>
                 </div>
                 {view.gameType === "cacheta" ? <p>Nove cartas, curinga pela vira e uma mão por partida. Quem formar os jogos e bater vence.</p> : view.gameType === "blackjack" ? <>
@@ -986,7 +891,7 @@ function App() {
               <aside className="side-panel">
                 <div className="side-title">
                   <h2>Mesa ao vivo</h2>
-                  <button onClick={() => setHelp(true)}>Ajuda</button>
+                  <button onClick={() => setHelp(view.gameType)}>Ajuda</button>
                 </div>
                 <div className="event-log">
                   {[...view.log]
@@ -1087,28 +992,31 @@ function App() {
             <button className="close" onClick={() => setCreating(false)}>
               ×
             </button>
-            <div className="eyebrow">NOVA SALA</div>
-            <h2>Monte a sua partida.</h2>
+            <div className="eyebrow">NOVA SALA · {createEntry.category.toUpperCase()}</div>
+            <div className="create-game-head">
+              <div className="create-cover" aria-hidden="true">
+                <createEntry.Cover />
+              </div>
+              <div>
+                <h2>{createEntry.name}</h2>
+                <p>{createEntry.tagline}</p>
+              </div>
+            </div>
+            {config.gameType === "truco" && (
+              <div className="variant-switch" role="group" aria-label="Variante do truco">
+                {(["paulista", "mineiro"] as const).map((variant) => (
+                  <button
+                    key={variant}
+                    type="button"
+                    aria-pressed={config.variant === variant}
+                    onClick={() => setConfig({ ...config, variant, rules: defaultRules(variant) })}
+                  >
+                    Truco {variant === "paulista" ? "Paulista" : "Mineiro"}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="form-grid">
-              <label>
-                Jogo
-                <select
-                  value={config.gameType === "poker" ? "poker" : config.gameType === "blackjack" ? "blackjack" : config.gameType === "cacheta" ? "cacheta" : config.variant}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    if (value === "poker") setConfig({ ...config, seats: config.seats < 2 ? 2 : config.seats, gameType: "poker", poker: config.poker ?? { startingStack: 10000, smallBlind: 50, bigBlind: 100, levelMinutes: 10 } });
-                    else if (value === "blackjack") setConfig({ ...config, seats: 1, gameType: "blackjack", blackjack: config.blackjack ?? { startingStack: 10000, minBet: 10, maxBet: 1000 } });
-                    else if (value === "cacheta") setConfig({ ...config, seats: 4, gameType: "cacheta", turnSeconds: 0 });
-                    else { const variant = value as Config["variant"]; setConfig({ ...config, seats: [2, 4, 6].includes(config.seats) ? config.seats : 4, gameType: "truco", variant, rules: defaultRules(variant) }); }
-                  }}
-                >
-                  <option value="paulista">Truco Paulista</option>
-                  <option value="mineiro">Truco Mineiro</option>
-                  <option value="poker">Poker · Texas Hold’em</option>
-                  <option value="blackjack">Blackjack · 21</option>
-                  <option value="cacheta">Cacheta</option>
-                </select>
-              </label>
               <label>
                 Formato
                 <select
@@ -1120,9 +1028,11 @@ function App() {
                     })
                   }
                 >
-                  {config.gameType === "blackjack" && <option value={1}>1 jogador</option>}
-                  <option value={2}>{config.gameType !== "truco" ? "2 jogadores" : "1x1 · 2 jogadores"}</option>
-                  {config.gameType === "poker" ? [3, 4, 5, 6, 7, 8, 9].map((count) => <option key={count} value={count}>{count} jogadores</option>) : config.gameType === "blackjack" ? [3, 4, 5, 6, 7].map((count) => <option key={count} value={count}>{count} jogadores</option>) : config.gameType === "cacheta" ? [3, 4, 5].map((count) => <option key={count} value={count}>{count} jogadores</option>) : <><option value={4}>2x2 · 4 jogadores</option><option value={6}>3x3 · 6 jogadores</option></>}
+                  {createEntry.players.options.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
                 </select>
               </label>
               {config.gameType === "cacheta" ? <p>Uma mão por partida. Nove cartas, curinga pela vira, sem vidas ou fichas.</p> : config.gameType === "blackjack" ? <>
@@ -1257,55 +1167,38 @@ function App() {
           </section>
         </div>
       )}
-      {help && (
-        <div className="modal-backdrop" onClick={() => setHelp(false)}>
+      {helpEntry && (
+        <div className="modal-backdrop" onClick={() => setHelp(null)}>
           <section
             className="modal help-modal"
             onClick={(e) => e.stopPropagation()}
           >
-            <button className="close" onClick={() => setHelp(false)}>
+            <button className="close" onClick={() => setHelp(null)}>
               ×
             </button>
             <div className="eyebrow">GUIA RÁPIDO</div>
-            <h2>{(view?.gameType ?? config.gameType) === "cacheta" ? "Como jogar Cacheta" : (view?.gameType ?? config.gameType) === "blackjack" ? "Como jogar Blackjack" : (view?.gameType ?? config.gameType) === "poker" ? "Como jogar Texas Hold’em" : "Como jogar Truco"}</h2>
-            {(view?.gameType ?? config.gameType) === "cacheta" ? <>
-              <p>Cada jogador recebe nove cartas. Na sua vez, compre do monte ou do topo do descarte; depois escolha uma carta para descartar. Organize sua mão em trincas de valores iguais e naipes diferentes ou sequências do mesmo naipe.</p>
-              <div className="help-columns"><div><h3>Curinga pela vira</h3><p>O valor seguinte à vira, nos dois naipes da mesma cor, substitui qualquer carta. É permitido usar vários curingas no mesmo jogo, desde que haja uma carta natural.</p></div><div><h3>Como vencer</h3><p>Após comprar, selecione a carta que sobrará e toque em Bater. Se as outras nove cartas formarem jogos válidos, você vence a partida. Não há vidas nem fichas.</p></div></div>
-            </> : (view?.gameType ?? config.gameType) === "blackjack" ? <>
-              <p>Faça uma aposta antes da distribuição. Seu objetivo é vencer o dealer sem ultrapassar 21. Ás vale 1 ou 11; figuras valem 10. Todos recebem duas cartas; a segunda carta do dealer fica escondida até o fim.</p>
-              <div className="help-columns"><div><h3>Suas decisões</h3><p>Pedir compra uma carta; parar encerra sua mão. Dobrar acrescenta uma aposta igual e dá uma carta final. Dividir um par cria duas mãos com apostas iguais. Também há seguro quando o dealer mostra Ás e rendição na primeira decisão.</p></div><div><h3>Pagamentos</h3><p>Vitória comum paga 1:1, blackjack natural paga 3:2 e empate devolve a aposta. O dealer para no 17. Você tem 60 segundos para apostar ou agir e pode recarregar fichas grátis entre rodadas se o saldo ficar abaixo da aposta mínima.</p></div></div>
-            </> : (view?.gameType ?? config.gameType) === "poker" ? <>
-            <p>Cada jogador recebe duas cartas fechadas. A mesa abre o flop (três cartas), o turn e o river. Em cada etapa, os jogadores ativos podem desistir, passar, pagar, aumentar ou ir all-in. A melhor combinação de cinco cartas entre as suas duas e as cinco comunitárias vence o pote.</p>
-            <div className="help-columns"><div><h3>Ordem das apostas</h3><p>Pré-flop, começa o jogador à esquerda do big blind. Depois do flop, começa o primeiro jogador ativo à esquerda do botão. No mano a mano, o botão é o small blind, age primeiro pré-flop e por último nas próximas etapas.</p></div><div><h3>Mãos e torneio</h3><p>Da mais forte para a mais fraca: straight flush, quadra, full house, flush, sequência, trinca, dois pares, par e carta alta. Empates dividem o pote. Todos começam com fichas iguais; os blinds sobem e não há recompras.</p></div></div>
-            </> : <>
-            <p>
-              Cada jogador recebe 3 cartas. Uma rodada termina quando todos
-              jogam uma carta. O time que vencer duas rodadas ganha a mão. Em
-              empate, a primeira rodada vencida tem vantagem; três empates
-              anulam a mão, salvo regra da casa.
-            </p>
+            <h2>{helpEntry.help.title}</h2>
+            {!view && (
+              <div className="help-tabs" role="group" aria-label="Escolha o jogo">
+                {GAMES.map((game) => (
+                  <button key={game.id} type="button" aria-pressed={game.id === helpEntry.id} onClick={() => setHelp(game.id)}>
+                    {game.name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <p>{helpEntry.help.intro}</p>
             <div className="help-columns">
-              <div>
-                <h3>Truco Paulista</h3>
-                <p>
-                  A carta virada define a manilha: o valor seguinte é o mais
-                  forte. Entre as manilhas: paus, copas, espadas e ouros.
-                  Aposta: 1 → 3 → 6 → 9 → 12. Aos 11 pontos, há decisão de jogar
-                  ou correr. Em 11 a 11, mão de ferro.
-                </p>
-              </div>
-              <div>
-                <h3>Truco Mineiro</h3>
-                <p>
-                  Manilhas fixas: 4♣, 7♥, A♠, 7♦. Aposta padrão: 2 → 4 → 10 →
-                  12. Aos 10 pontos, há mão especial. A escada pode variar por
-                  região e é configurável no servidor.
-                </p>
-              </div>
+              {helpEntry.help.columns.map((column) => (
+                <div key={column.title}>
+                  <h3>{column.title}</h3>
+                  <p>{column.text}</p>
+                </div>
+              ))}
             </div>
-            </>}
             <p>
-              <strong>Controles:</strong> {(view?.gameType ?? config.gameType) === "cacheta" ? "toque nas cartas para selecioná-las; arraste ou use as setas para organizar a mão." : (view?.gameType ?? config.gameType) === "blackjack" ? "use os botões da barra para apostar e agir." : (view?.gameType ?? config.gameType) === "poker" ? "use os botões de ação para apostar." : "teclas 1, 2 e 3 jogam cartas; T pede truco."} No celular, toque nos controles da mesa.
+              <strong>Controles:</strong> {helpEntry.help.controls}
+              {helpEntry.transport === "rooms" && " No celular, toque nos controles da mesa."}
             </p>
             <label className="volume-label">
               Volume{" "}

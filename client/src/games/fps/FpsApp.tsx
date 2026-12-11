@@ -11,7 +11,7 @@ import { lockPointer } from "./pointerLock";
 import { AK_SKINS, centimetersPer360, CROSSHAIR_COLORS, FPS_QUALITIES, loadFpsSettings, saveFpsSettings, type FpsCrosshairColor, type FpsSettings } from "./fpsSettings";
 import "./fps.css";
 
-type Props = { name: string; token: string; onExit: () => void };
+type Props = { name: string; token: string; onExit: () => void; initialJoinCode?: string };
 // Nasce com bots: criar a sala e clicar em iniciar precisa funcionar sem ajuste nenhum.
 const defaults: FpsRoomConfig = { maxPlayers: 10, durationMinutes: 5, killLimit: 0, botCount: 3, botDifficulty: "medio", mapId: "duna" };
 
@@ -27,7 +27,7 @@ const loadStoredLoadout = (): FpsLoadout => {
   catch { return { ...FPS_DEFAULT_LOADOUT }; }
 };
 
-export default function FpsApp({ name, token, onExit }: Props) {
+export default function FpsApp({ name, token, onExit, initialJoinCode }: Props) {
   const socketRef = useRef<Socket | null>(null);
   const [connected, setConnected] = useState(false);
   const [rooms, setRooms] = useState<FpsRoomSummary[]>([]);
@@ -74,7 +74,9 @@ export default function FpsApp({ name, token, onExit }: Props) {
   }, []);
   useEffect(() => {
     const socket = io("/fps", { auth: { token }, transports: ["websocket", "polling"] }); socketRef.current = socket;
-    socket.on("connect", () => setConnected(true)); socket.on("disconnect", () => setConnected(false));
+    // Sala escolhida na hub: entra uma vez, na primeira conexão.
+    let pendingJoin = initialJoinCode;
+    socket.on("connect", () => { setConnected(true); if (pendingJoin) { socket.emit("join", { code: pendingJoin, name }); pendingJoin = undefined; } }); socket.on("disconnect", () => setConnected(false));
     socket.on("rooms", setRooms); socket.on("state", setRoom); socket.on("left", () => setRoom(null));
     socket.on("chat", (message: FpsChatMessage) => setChatMessages((current) => [...current.slice(-5), message]));
     socket.on("errorMessage", (message: string) => setError(message));
