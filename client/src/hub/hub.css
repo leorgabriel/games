@@ -30,7 +30,7 @@
   filter: drop-shadow(0 5px 14px #0005);
 }
 .games-brand-mark > rect:first-child {
-  fill: #0e3a2f;
+  fill: #18213a;
   stroke: #deb974;
 }
 .games-brand-mark .tile {
@@ -124,7 +124,7 @@
   font-weight: 800;
   letter-spacing: 0.17em;
   text-transform: uppercase;
-  color: #c7d6cc;
+  color: #c8cfdd;
   margin-bottom: 10px;
 }
 .hub-join-row {
@@ -357,7 +357,7 @@
 }
 .hub-rooms-head h2 span {
   font: 700 12px "DM Sans", sans-serif;
-  background: #2d5246;
+  background: #26314f;
   border-radius: 20px;
   padding: 3px 8px;
   margin-left: 6px;
@@ -380,7 +380,7 @@
   width: 100%;
   padding: 12px 14px;
   text-align: left;
-  color: #d9e5dc;
+  color: #d9deea;
   border: 1px solid #ffffff14;
   border-radius: var(--radius-sm);
   background: #ffffff08;
@@ -424,7 +424,7 @@
   text-align: right;
 }
 .hub-empty {
-  color: #91ac9b;
+  color: #8f9ab3;
   font-size: 14px;
   margin: 0;
 }
@@ -581,4 +581,19 @@
   .hub-card-hit:hover .hub-play b {
     transform: none !important;
   }
+}
+
+/* Tela inicial em azul-noite; as mesas e lobbies de cartas continuam no verde feltro. */
+body:has(.app-shell.on-hub) {
+  background: #0b1020;
+}
+.app-shell.on-hub {
+  background: radial-gradient(circle at 45% 40%, #1b2542 0, #111830 43%, #0b1020 80%);
+}
+.app-shell.on-hub .topbar {
+  background: #0a0f1ea8;
+}
+.app-shell.on-hub input {
+  background: #0a0f1e;
+  border-color: #ffffff24;
 }

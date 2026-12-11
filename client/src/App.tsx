@@ -374,7 +374,7 @@ function App() {
   const helpEntry = help ? gameEntry(help) : null;
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${!view ? " on-hub" : ""}`}>
       <GamesTopbar
         connected={connected}
         music={music}
