@@ -27,9 +27,18 @@ const profiles: Record<FpsWeaponId, ShotProfile> = {
   knife: { body: 320, crack: 4200, tail: 0.1, gain: 0.5 },
 };
 
+/** Gravações geradas por scripts/games/fps/assets/build-sounds.mjs (ElevenLabs). */
+const SAMPLE_NAMES = ["shot-ak47", "shot-m4a1", "shot-awp", "shot-shotgun", "bolt", "pump", "reload", "knife", "headshot"] as const;
+type SampleName = (typeof SAMPLE_NAMES)[number];
+const SAMPLE_VOLUME: Record<SampleName, number> = {
+  "shot-ak47": 0.9, "shot-m4a1": 0.85, "shot-awp": 1, "shot-shotgun": 0.95, bolt: 0.7, pump: 0.7, reload: 0.7, knife: 0.6, headshot: 1,
+};
+
 export class FpsAudio {
   private context: AudioContext;
   private noise: AudioBuffer;
+  private readonly samples = new Map<SampleName, AudioBuffer>();
+  private voice: AudioBufferSourceNode | null = null;
 
   /** `hrtf`: posicionamento binaural (melhor, mas pesa na CPU); sem ele, panorâmica estéreo simples. */
   constructor(private readonly volume: () => number, private readonly hrtf = true) {
@@ -38,6 +47,33 @@ export class FpsAudio {
     this.noise = this.context.createBuffer(1, length, this.context.sampleRate);
     const data = this.noise.getChannelData(0);
     for (let index = 0; index < length; index++) data[index] = Math.random() * 2 - 1;
+    void this.loadSamples();
+  }
+
+  /** Baixa e decodifica os .mp3; enquanto não chegam (ou se faltarem), vale o som sintetizado. */
+  private async loadSamples(): Promise<void> {
+    await Promise.all(SAMPLE_NAMES.map(async (name) => {
+      try {
+        const response = await fetch(`${import.meta.env.BASE_URL}sounds/fps/${name}${name === "headshot" ? ".wav" : ".mp3"}`);
+        if (!response.ok) return;
+        this.samples.set(name, await this.context.decodeAudioData(await response.arrayBuffer()));
+      } catch { /* sem o arquivo, fica o som sintetizado */ }
+    }));
+  }
+
+  /** Toca a gravação, se já carregada. Devolve se tocou. */
+  private play(name: SampleName, at?: Vec3, gain = 1): AudioBufferSourceNode | null {
+    const buffer = this.samples.get(name);
+    if (!buffer || !this.ready()) return null;
+    const source = this.context.createBufferSource();
+    source.buffer = buffer;
+    // Pequena variação de tom em cada disparo, para o tiro repetido não soar como um loop.
+    source.playbackRate.value = name.startsWith("shot-") ? 0.97 + Math.random() * 0.06 : 1;
+    const level = this.context.createGain();
+    level.gain.value = Math.min(1.5, this.volume() * 2.2 * SAMPLE_VOLUME[name] * gain);
+    source.connect(level); level.connect(this.sink(at));
+    source.start();
+    return source;
   }
 
   resume(): Promise<void> | void {
@@ -134,6 +170,7 @@ export class FpsAudio {
 
   shot(weapon: FpsWeaponId, at?: Vec3): void {
     if (!this.ready()) return;
+    if (this.play(`shot-${weapon}` as SampleName, at, weapon === "awp" ? 1.2 : 1)) return;
     const profile = profiles[weapon] ?? profiles.ak47;
     const destination = this.sink(at);
     const level = this.volume() * profile.gain;
@@ -150,7 +187,7 @@ export class FpsAudio {
 
   /** Ferrolho da AWP: o repuxe e o fecho, metálicos e pesados. */
   bolt(at?: Vec3): void {
-    if (!this.ready()) return;
+    if (!this.ready() || this.play("bolt", at)) return;
     const destination = this.sink(at);
     const level = this.volume() * 0.34;
     this.burst(destination, { frequency: 2500, q: 2.6, type: "bandpass", gain: level, decay: 0.07 });
@@ -160,7 +197,7 @@ export class FpsAudio {
 
   /** Engatilhada da escopeta: a bomba indo atrás (casquinha fora) e voltando à frente. */
   pump(at?: Vec3): void {
-    if (!this.ready()) return;
+    if (!this.ready() || this.play("pump", at)) return;
     const destination = this.sink(at);
     const level = this.volume() * 0.4;
     this.burst(destination, { frequency: 1100, q: 1.2, type: "bandpass", gain: level, decay: 0.09 });
@@ -186,13 +223,13 @@ export class FpsAudio {
   }
 
   knife(at?: Vec3): void {
-    if (!this.ready()) return;
+    if (!this.ready() || this.play("knife", at)) return;
     const destination = this.sink(at);
     this.burst(destination, { frequency: 3600, q: 1.4, type: "bandpass", gain: this.volume() * 0.3, decay: 0.11 });
   }
 
   reload(at?: Vec3): void {
-    if (!this.ready()) return;
+    if (!this.ready() || this.play("reload", at)) return;
     const destination = this.sink(at);
     const level = this.volume() * 0.3;
     this.burst(destination, { frequency: 1700, q: 2.2, type: "bandpass", gain: level, decay: 0.05 });
@@ -223,6 +260,11 @@ export class FpsAudio {
    * Em navegador sem síntese de voz, não faz nada. Uma frase por vez: a nova corta a anterior.
    */
   announce(text: string): void {
+    if (text === "Headshot!" && this.samples.has("headshot")) {
+      try { this.voice?.stop(); } catch { /* já terminou */ }
+      this.voice = this.play("headshot");
+      return;
+    }
     const speech = typeof window !== "undefined" ? window.speechSynthesis : undefined;
     if (!speech || this.volume() <= 0) return;
     const line = new SpeechSynthesisUtterance(text);
