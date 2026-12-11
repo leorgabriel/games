@@ -11,7 +11,7 @@ import { FpsSync } from "./FpsSync";
 import type { NetClock } from "./netClock";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { ACTION_TIMING, buildAvatarWeapon, buildViewModel, preloadWeapons, setWeaponEnvironment, type AvatarWeapon, type ViewModel } from "./weaponModels";
-import { fallDirection, fallPose, flinchAmount, FALL_MS, instantiateCharacter, loadCharacter, poseCharacter, preloadCharacters, STRIDE_PER_METER, TEAM_COLOR, type CharacterRig, type FallState } from "./characterModel";
+import { fallDirection, fallPose, flinchAmount, FALL_MS, CROUCH_DROP, instantiateCharacter, loadCharacter, poseCharacter, preloadCharacters, STRIDE_PER_METER, TEAM_COLOR, type CharacterRig, type FallState } from "./characterModel";
 import { raycastPlayer } from "../../../../games/fps/shared/hitboxes";
 import { CombatEffects } from "./effects";
 import { Hitmarker, HitmarkerState } from "./effects/hitmarker";
@@ -591,7 +591,7 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
     const keyDown = (event: KeyboardEvent) => {
       if (!locked() || typing(event)) return;
       if (event.code === "Enter") { event.preventDefault(); suppressPause = true; onChatOpenRef.current(); document.exitPointerLock(); return; }
-      if (["KeyW", "KeyA", "KeyS", "KeyD", "Space", "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight"].includes(event.code)) event.preventDefault();
+      if (["KeyW", "KeyA", "KeyS", "KeyD", "Space", "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "KeyC"].includes(event.code) || event.ctrlKey) event.preventDefault();
       keys.add(event.code);
       // Pulo é um pulso: só no aperto (segurar não pula de novo, sem autobhop).
       if (event.code === "Space" && !event.repeat) jumpQueued = true;
@@ -733,7 +733,7 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
           right: active ? Number(keys.has("KeyD")) - Number(keys.has("KeyA")) : 0,
           yaw,
           jump: active && jumpQueued,
-          crouch: active && (keys.has("ControlLeft") || keys.has("ControlRight")),
+          crouch: active && (keys.has("ControlLeft") || keys.has("ControlRight") || keys.has("KeyC")),
           walk: active && (keys.has("ShiftLeft") || keys.has("ShiftRight")),
         };
         const wasGrounded = sync.body.grounded, fallSpeed = -sync.body.vy;
@@ -876,7 +876,11 @@ export const FpsScene = memo(function FpsScene({ socket, myId, mapId, myTeam, cl
         // encolhe as hitboxes (ver hitboxes.ts): o que se vê é exatamente o que se acerta.
         // Só a transição é suavizada, para não haver salto de tamanho.
         entry.crouch = stepDuck(entry.crouch, pose.crouched, delta);
-        const squash = 1 - entry.crouch * (1 - FPS_PHYSICS.crouchingHeight / FPS_PHYSICS.standingHeight);
+        // As pernas dobram de verdade (poseCharacter desce o quadril); o resto da diferença até a
+        // altura da hitbox agachada sai numa compressão leve, para o topo da cabeça bater com ela.
+        const standing = FPS_PHYSICS.standingHeight;
+        const target = standing - entry.crouch * (standing - FPS_PHYSICS.crouchingHeight);
+        const squash = entry.rig ? Math.min(1, target / (standing - entry.crouch * (CROUCH_DROP + 0.06))) : target / standing;
         group.scale.y = living ? squash : 1;
         const flinch = living ? flinchAmount(now - entry.hitAt) : 0;
         const holding = living ? pose.weapon : null;

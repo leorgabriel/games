@@ -126,6 +126,13 @@ export default function FpsApp({ name, token, onExit, initialJoinCode }: Props) 
     socket.on("errorMessage", (message: string) => setError(message));
     return () => { socket.disconnect(); socketRef.current = null; };
   }, [token, clock]);
+  // Ctrl+W (agachar andando para frente) fecha a aba: durante a partida o navegador pergunta antes.
+  useEffect(() => {
+    if (room?.phase !== "playing" && room?.phase !== "countdown") return;
+    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [room?.phase]);
   useEffect(() => {
     if (room?.phase !== "playing" || !connected) return;
     const measure = () => { const start = performance.now(); socketRef.current?.timeout(1500).emit("latency", (failure: Error | null) => { if (!failure) setPing(Math.round(performance.now() - start)); }); };
@@ -293,7 +300,7 @@ export default function FpsApp({ name, token, onExit, initialJoinCode }: Props) 
             <small>{combat ? FPS_WEAPONS[combat.weapon].name : "CARREGANDO"}</small>
           </div>
         </div>
-        <div className="fps-hud-keys">WASD mover <b>·</b> Shift andar em silêncio <b>·</b> Ctrl agachar <b>·</b> R recarregar <b>·</b> 1 arma · 2/3 faca <b>·</b> Tab placar</div>
+        <div className="fps-hud-keys">WASD mover <b>·</b> Shift andar em silêncio <b>·</b> Ctrl/C agachar <b>·</b> R recarregar <b>·</b> 1 arma · 2/3 faca <b>·</b> Tab placar</div>
 
         {combat?.alive === false && <div className="fps-death-overlay">
           <strong>ELIMINADO</strong>

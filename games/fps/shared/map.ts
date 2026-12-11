@@ -59,7 +59,7 @@ export type FpsMap = {
 };
 
 /** Fator de `compact` aplicado a Duna e Vila. */
-const COMPACT = 0.65;
+const COMPACT = 0.55;
 
 /**
  * Prop encostado numa face de parede, em coordenadas da planta (antes de `compact`). `axis` é o
@@ -193,7 +193,7 @@ const dunaPlan: FpsMap = {
     // corredor longo
     against("barrel", "x", 20.75, 1, 30), against("barrelRed", "x", 20.75, 1, 31.4, { turn: 2.3 }),
     against("awning", "x", 20.75, 1, 22, { y: 2.6 }),
-    ...sandbags("x", 33.25, -1, 20), against("trashbag", "x", 33.25, -1, 34),
+    ...sandbags("x", 33.25, -1, 21), against("trashbag", "x", 33.25, -1, 34),
     // túnel e pátio B
     against("barrel", "x", -31.25, 1, 18, { turn: 0.4 }), against("crate", "x", -20.75, -1, 10),
     against("awning", "z", -17.75, -1, -26, { y: 2.6 }),
@@ -334,7 +334,7 @@ export const vilaMap: FpsMap = compact(vilaPlan, COMPACT);
 /** No mapa encolhido um ponto da rota ficava atrás de um caixote: recua 60 cm dele. */
 const mirantePlan: FpsMap = { ...miranteMap, waypoints: miranteMap.waypoints.map((point, index) => (index === 11 ? { ...point, z: point.z - 0.6 } : point)) };
 
-export const fpsMaps: Record<FpsMapId, FpsMap> = { duna: dunaMap, vila: vilaMap, mirante: compact(mirantePlan, 0.75) };
+export const fpsMaps: Record<FpsMapId, FpsMap> = { duna: dunaMap, vila: vilaMap, mirante: compact(mirantePlan, 0.65) };
 export const FPS_MAP_IDS = Object.keys(fpsMaps) as FpsMapId[];
 export const fpsMap = (id: unknown): FpsMap => fpsMaps[id as FpsMapId] ?? dunaMap;
 
