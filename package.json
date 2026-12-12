@@ -16,7 +16,12 @@
     "smoke:cacheta": "tsx scripts/games/cacheta/cacheta-smoke.ts",
     "smoke:blackjack": "tsx scripts/games/blackjack/blackjack-smoke.ts",
     "build:fps-assets": "node scripts/games/fps/assets/build-ak74.mjs && node scripts/games/fps/assets/build-weapons.mjs && node scripts/games/fps/assets/build-hands.mjs && node scripts/games/fps/assets/build-arms.mjs && node scripts/games/fps/assets/build-characters.mjs",
-    "check:poker:layout": "node scripts/games/poker/poker-layout-check.mjs"
+    "check:poker:layout": "node scripts/games/poker/poker-layout-check.mjs",
+    "desktop": "npm run build && electron .",
+    "dist:desktop": "npm run build && electron-builder --win --dir && node scripts/desktop-pack.mjs",
+    "fps:godot": "node scripts/games/fps/run-godot.mjs",
+    "fps:godot:editor": "node scripts/games/fps/run-godot.mjs --editor",
+    "fps:godot:data": "tsx scripts/games/fps/export-godot-data.ts"
   },
   "dependencies": {
     "@fontsource/dm-sans": "^5.3.0",
@@ -38,11 +43,27 @@
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "prettier": "^3.10.1",
     "sharp": "^0.35.6",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
     "vite": "^6.0.5",
     "vitest": "^3.0.0"
+  },
+  "main": "electron/main.mjs",
+  "build": {
+    "appId": "lan.games.desktop",
+    "productName": "Jogos LAN",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**",
+      "dist/**",
+      "package.json"
+    ],
+    "asar": true
   }
 }

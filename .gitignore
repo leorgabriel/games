@@ -8,3 +8,4 @@ dist/
 # jogo usa são os GLB já prontos em client/public/models/fps/, esses sim versionados.
 # Ver "npm run build:fps-assets" no README.
 docs/referencias/
+release/

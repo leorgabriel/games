@@ -1,0 +1,96 @@
+{
+ "physics": {
+  "radius": 0.4064,
+  "standingHeight": 1.8288,
+  "crouchingHeight": 0.9144,
+  "eyeStanding": 1.6256,
+  "eyeCrouching": 0.762,
+  "maxSpeed": 6.35,
+  "walkSpeed": 3.302,
+  "crouchSpeed": 2.1146,
+  "stopSpeed": 1.905,
+  "friction": 4,
+  "accelerate": 5,
+  "airAccelerate": 10,
+  "airWishClamp": 0.762,
+  "jumpSpeed": 6.8156,
+  "gravity": 20.32,
+  "maxVelocity": 50.8,
+  "stepSize": 0.4572,
+  "tickSeconds": 0.016666666666666666,
+  "duckSeconds": 0.22,
+  "landSpeed": 4.5
+ },
+ "hitboxes": [
+  {
+   "region": "head",
+   "x": 0,
+   "y": 1.7,
+   "z": 0,
+   "halfX": 0.11,
+   "halfY": 0.125,
+   "halfZ": 0.11
+  },
+  {
+   "region": "chest",
+   "x": 0,
+   "y": 1.33,
+   "z": 0,
+   "halfX": 0.23,
+   "halfY": 0.245,
+   "halfZ": 0.16
+  },
+  {
+   "region": "stomach",
+   "x": 0,
+   "y": 0.98,
+   "z": 0,
+   "halfX": 0.19,
+   "halfY": 0.105,
+   "halfZ": 0.145
+  },
+  {
+   "region": "arm",
+   "x": -0.32,
+   "y": 1.28,
+   "z": 0,
+   "halfX": 0.095,
+   "halfY": 0.3,
+   "halfZ": 0.11
+  },
+  {
+   "region": "arm",
+   "x": 0.32,
+   "y": 1.28,
+   "z": 0,
+   "halfX": 0.095,
+   "halfY": 0.3,
+   "halfZ": 0.11
+  },
+  {
+   "region": "leg",
+   "x": -0.12,
+   "y": 0.44,
+   "z": 0,
+   "halfX": 0.12,
+   "halfY": 0.44,
+   "halfZ": 0.12
+  },
+  {
+   "region": "leg",
+   "x": 0.12,
+   "y": 0.44,
+   "z": 0,
+   "halfX": 0.12,
+   "halfY": 0.44,
+   "halfZ": 0.12
+  }
+ ],
+ "multipliers": {
+  "head": 4,
+  "chest": 1,
+  "stomach": 1.25,
+  "arm": 1,
+  "leg": 0.75
+ }
+}

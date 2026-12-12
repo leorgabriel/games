@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Jogos</title>
+<style>
+  body { margin: 0; height: 100vh; display: grid; place-items: center; background: #0b1020; color: #e8ecff; font-family: system-ui, sans-serif; }
+  .box { width: 380px; display: grid; gap: 14px; }
+  h1 { margin: 0 0 8px; font-size: 28px; }
+  button, input { font: inherit; padding: 12px 14px; border-radius: 10px; border: 1px solid #2a3560; }
+  button { background: #3557d6; color: #fff; cursor: pointer; border: 0; }
+  button.alt { background: #1c2547; }
+  input { background: #111832; color: #e8ecff; }
+  small { color: #8b95c2; }
+  .err { color: #ff8a8a; min-height: 1em; }
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>Jogos com os amigos</h1>
+  <button id="host">Hospedar partida</button>
+  <small>Sobe o servidor neste PC. Os amigos entram pelo seu IP.</small>
+  <hr style="border-color:#1c2547;width:100%">
+  <input id="addr" placeholder="IP do amigo (ex: 100.118.32.79)">
+  <button id="join" class="alt">Entrar</button>
+  <div id="err" class="err"></div>
+</div>
+<script>
+  const addr = document.getElementById("addr");
+  const err = document.getElementById("err");
+  addr.value = localStorage.getItem("lastAddr") || "";
+  document.getElementById("host").onclick = () => window.desktop.host().catch(e => err.textContent = "Erro: " + e.message);
+  const join = () => {
+    if (!addr.value.trim()) { err.textContent = "Digite o IP."; return; }
+    localStorage.setItem("lastAddr", addr.value.trim());
+    err.textContent = "Conectando...";
+    window.desktop.join(addr.value).catch(() => err.textContent = "Não conectou. Confira o IP e se o amigo hospedou.");
+  };
+  document.getElementById("join").onclick = join;
+  addr.onkeydown = e => { if (e.key === "Enter") join(); };
+</script>
+</body>
+</html>

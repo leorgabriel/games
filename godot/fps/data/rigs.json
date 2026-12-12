@@ -1,0 +1,132 @@
+{
+ "ct": {
+  "team": "ct",
+  "height": 1.8288,
+  "joints": {
+   "hips": "CC_Base_Hip",
+   "spine": "CC_Base_Waist",
+   "head": "CC_Base_NeckTwist01",
+   "armL": "CC_Base_L_Upperarm",
+   "armR": "CC_Base_R_Upperarm",
+   "legL": "CC_Base_L_Thigh",
+   "legR": "CC_Base_R_Thigh",
+   "shinL": "CC_Base_L_Calf",
+   "shinR": "CC_Base_R_Calf",
+   "handR": "CC_Base_R_Hand",
+   "handL": "CC_Base_L_Hand"
+  },
+  "rightHand": [
+   0.09,
+   1.33,
+   -0.04
+  ],
+  "leftHand": [
+   -0.005,
+   1.285,
+   -0.315
+  ]
+ },
+ "tr": {
+  "team": "tr",
+  "height": 1.8288,
+  "joints": {
+   "hips": "mixamorigHips",
+   "spine": "mixamorigSpine",
+   "head": "mixamorigNeck",
+   "armL": "mixamorigLeftArm",
+   "armR": "mixamorigRightArm",
+   "legL": "mixamorigLeftUpLeg",
+   "legR": "mixamorigRightUpLeg",
+   "shinL": "mixamorigLeftLeg",
+   "shinR": "mixamorigRightLeg",
+   "handR": "mixamorigRightHand",
+   "handL": "mixamorigLeftHand"
+  },
+  "rightHand": [
+   0.09,
+   1.33,
+   -0.04
+  ],
+  "leftHand": [
+   -0.005,
+   1.285,
+   -0.315
+  ]
+ },
+ "arms": {
+  "hands": {
+   "right": {
+    "bone": "RightHand",
+    "channel": [
+     0.8295,
+     -0.1337,
+     -0.1966
+    ],
+    "radius": 0.011,
+    "along": [
+     0.2194,
+     -0.1398,
+     0.9655
+    ],
+    "palm": [
+     -0.2981,
+     -0.9519,
+     -0.0701
+    ],
+    "wrist": [
+     0.7328,
+     -0.0758,
+     -0.1555
+    ],
+    "shoulder": [
+     0.1909,
+     0.0475,
+     0.0157
+    ],
+    "elbow": [
+     0.4502,
+     -0.0396,
+     -0.035
+    ]
+   },
+   "left": {
+    "bone": "LeftHand",
+    "channel": [
+     -0.8296,
+     -0.1337,
+     -0.1966
+    ],
+    "radius": 0.011,
+    "along": [
+     -0.2194,
+     -0.1398,
+     0.9655
+    ],
+    "palm": [
+     0.2981,
+     -0.9519,
+     -0.0701
+    ],
+    "wrist": [
+     -0.7328,
+     -0.0758,
+     -0.1555
+    ],
+    "shoulder": [
+     -0.1909,
+     0.0475,
+     0.0157
+    ],
+    "elbow": [
+     -0.4502,
+     -0.0396,
+     -0.035
+    ]
+   }
+  },
+  "bones": {
+   "rightHand": "RightHand",
+   "leftHand": "LeftHand"
+  }
+ }
+}
